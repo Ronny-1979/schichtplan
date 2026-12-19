@@ -277,12 +277,12 @@ class SchichtplanCard extends HTMLElement {
           this._places.map((p) =>
             this._popupRow("place", p.id, p.name, places[p.id] ? `${t.from} ${places[p.id]}` : t.placeAsk, safeColor(p.color), !!places[p.id])
           ),
+          this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, main === "frei"),
           customs.map((v) => {
             const c = parseCustom(v);
             return c ? this._popupRow("customedit", v, c.title, `${c.start}–${c.end}`, CUSTOM_COLOR, true) : "";
           }),
           this._popupRow("customnew", "", t.customNew, "", null, false),
-          this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, main === "frei"),
           this._popupRow("pick", "clear", t.clear, "", null, false)
         )
         .join("");
