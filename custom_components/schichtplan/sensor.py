@@ -55,6 +55,8 @@ class ShiftDaySensor(SensorEntity):
         self.async_on_remove(
             async_track_time_change(self.hass, self._midnight, hour=0, minute=0, second=1)
         )
+        if self._offset == 0:  # heute: Wechsel zum zweiten Eintrag zur Startzeit
+            self.async_on_remove(async_track_time_change(self.hass, self._midnight, second=0))
 
     @callback
     def _changed(self) -> None:
@@ -78,17 +80,28 @@ class ShiftDaySensor(SensorEntity):
             self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
         )
 
+    def _shown(self, events):
+        """Angezeigter Eintrag: heute der zuletzt begonnene (sonst der erste), morgen der erste."""
+        if not events:
+            return None
+        if self._offset == 0:
+            now = dt_util.now()
+            started = [e for e in events if e.start <= now]
+            return started[-1] if started else events[0]
+        return events[0]
+
     @property
     def native_value(self) -> str:
         events = self._events()
-        return events[0].name if events else OFF
+        shown = self._shown(events)
+        return shown.name if shown else OFF
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {"date": self._day.isoformat()}
         events = self._events()
         if events:
-            event = events[0]
+            event = self._shown(events)
             attrs["shift_id"] = event.key
             attrs["color"] = event.color
             attrs["place"] = event.location is not None
@@ -167,7 +180,7 @@ class ShiftPeriodSensor(ShiftNowSensor):
 
 
 class ShiftDayPeriodSensor(ShiftDaySensor):
-    """Zeiten des Tages als Text, z. B. '05:30–13:30, 16:00–23:00', sonst '–'."""
+    """Zeit des angezeigten Eintrags (wie der Namens-Sensor), z. B. '05:30–13:30', sonst '–'."""
 
     _attr_device_class = None
 
@@ -177,9 +190,13 @@ class ShiftDayPeriodSensor(ShiftDaySensor):
 
     @property
     def native_value(self) -> str:
-        events = self._events()
-        return ", ".join(f"{e.start:%H:%M}–{e.end:%H:%M}" for e in events) if events else "–"
+        shown = self._shown(self._events())
+        return f"{shown.start:%H:%M}–{shown.end:%H:%M}" if shown else "–"
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        return {"date": self._day.isoformat()}
+        events = self._events()
+        return {
+            "date": self._day.isoformat(),
+            "all": ", ".join(f"{e.start:%H:%M}–{e.end:%H:%M}" for e in events),
+        }
