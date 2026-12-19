@@ -1,4 +1,4 @@
-"""Sensoren: Schicht heute / morgen."""
+"""Sensoren: Schicht heute / morgen / aktuell."""
 
 from __future__ import annotations
 
@@ -14,13 +14,13 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import NONE, OFF, as_list, events_for_day, get_places, get_shifts
+from .shifts import NONE, OFF, as_list, current_event, events_for_day, get_places, get_shifts
 from .store import ShiftPlan
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities(
-        [ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1)]
+        [ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1), ShiftNowSensor(entry)]
     )
 
 
@@ -103,3 +103,45 @@ class ShiftDaySensor(SensorEntity):
                 for e in events
             ]
         return attrs
+
+
+class ShiftNowSensor(ShiftDaySensor):
+    """Zustand: Name der gerade laufenden Schicht bzw. des Ortes, sonst 'none'."""
+
+    def __init__(self, entry) -> None:
+        super().__init__(entry, "now", 0)
+
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, SIGNAL_UPDATED.format(self._entry.entry_id), self._changed
+            )
+        )
+        # jede volle Minute prüfen, damit Beginn und Ende der Schicht pünktlich umschalten
+        self.async_on_remove(async_track_time_change(self.hass, self._midnight, second=0))
+
+    def _current(self):
+        return current_event(
+            self._plan.days, self._entry.options, dt_util.now(), dt_util.get_default_time_zone()
+        )
+
+    @property
+    def native_value(self) -> str:
+        event = self._current()
+        return event.name if event else NONE
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        event = self._current()
+        if not event:
+            return {}
+        now = dt_util.now()
+        return {
+            "shift_id": event.key,
+            "color": event.color,
+            "place": event.location is not None,
+            "start": event.start.isoformat(),
+            "end": event.end.isoformat(),
+            "period": f"{event.start:%H:%M}–{event.end:%H:%M}",
+            "remaining_minutes": max(0, int((event.end - now).total_seconds() // 60)),
+        }

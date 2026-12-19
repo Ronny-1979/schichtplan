@@ -28,6 +28,13 @@
           "frei": "Frei",
           "none": "Nicht geplant"
         }
+      },
+      "now": {
+        "name": "Schicht aktuell",
+        "state": {
+          "frei": "Frei",
+          "none": "Keine Schicht"
+        }
       }
     }
   },

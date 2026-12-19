@@ -391,3 +391,13 @@ def month_days(days: dict, year: int, month: int) -> dict[str, list[str]]:
     """Nur die Einträge eines Monats (je Tag eine Liste)."""
     prefix = f"{year:04d}-{month:02d}-"
     return {k: as_list(v) for k, v in days.items() if k.startswith(prefix) and as_list(v)}
+
+
+def current_event(days: dict, options: dict, now: datetime, tz: tzinfo) -> ShiftEvent | None:
+    """Eintrag, der zum Zeitpunkt now läuft (inkl. Nachtschicht von gestern), sonst None."""
+    now = now.astimezone(tz)
+    for offset in (0, -1):
+        for ev in events_for_day(days, options, now.date() + timedelta(days=offset), tz):
+            if ev.start <= now < ev.end:
+                return ev
+    return None

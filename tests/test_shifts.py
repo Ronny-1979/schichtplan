@@ -202,3 +202,18 @@ def test_two_events_one_day():
     evs = events_for_day(days, opts, date(2026, 12, 19), ZoneInfo("Europe/Berlin"))
     assert [e.name for e in evs] == ["Früh", "Zweitjob"]
     assert evs[1].start.hour == 16 and evs[1].end.hour == 23
+
+
+def test_current_event():
+    o = {
+        "shifts": [FRUEH, NIGHT],
+        "places": [{"id": "pj", "name": "Zweitjob", "end": "23:00", "color": "#22c55e"}],
+    }
+    days = {"2026-12-19": ["frueh", "pj@16:00"], "2026-12-18": ["nacht"]}
+    cur = shifts.current_event
+    assert cur(days, o, dt(2026, 12, 19, 10, 0), TZ).name == "Früh"
+    assert cur(days, o, dt(2026, 12, 19, 14, 0), TZ) is None
+    ev = cur(days, o, dt(2026, 12, 19, 18, 30), TZ)
+    assert ev.name == "Zweitjob" and ev.end.hour == 23
+    assert cur(days, o, dt(2026, 12, 19, 2, 0), TZ).name == "Nacht"  # Nachtschicht von gestern
+    assert cur(days, o, dt(2026, 12, 19, 13, 30), TZ) is None  # Ende ist exklusiv

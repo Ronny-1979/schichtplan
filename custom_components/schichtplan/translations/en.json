@@ -28,6 +28,13 @@
           "frei": "Off",
           "none": "Not planned"
         }
+      },
+      "now": {
+        "name": "Shift now",
+        "state": {
+          "frei": "Off",
+          "none": "No shift"
+        }
       }
     }
   },
