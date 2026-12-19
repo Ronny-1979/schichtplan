@@ -32,6 +32,9 @@
         "state": {
           "frei": "Off"
         }
+      },
+      "period": {
+        "name": "Shift now time"
       }
     }
   },

@@ -32,6 +32,9 @@
         "state": {
           "frei": "Frei"
         }
+      },
+      "period": {
+        "name": "Schicht aktuell Zeit"
       }
     }
   },

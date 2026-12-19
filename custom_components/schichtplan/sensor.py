@@ -20,7 +20,7 @@ from .store import ShiftPlan
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities(
-        [ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1), ShiftNowSensor(entry)]
+        [ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1), ShiftNowSensor(entry), ShiftPeriodSensor(entry)]
     )
 
 
@@ -141,3 +141,21 @@ class ShiftNowSensor(ShiftDaySensor):
             "period": f"{event.start:%H:%M}–{event.end:%H:%M}",
             "remaining_minutes": max(0, int((event.end - now).total_seconds() // 60)),
         }
+
+
+class ShiftPeriodSensor(ShiftNowSensor):
+    """Zustand: Zeitraum der laufenden Schicht, z. B. '05:30–13:30', sonst '–'."""
+
+    _attr_device_class = None
+
+    def __init__(self, entry) -> None:
+        ShiftDaySensor.__init__(self, entry, "period", 0)
+
+    @property
+    def options(self):  # kein ENUM
+        return None
+
+    @property
+    def native_value(self) -> str:
+        event = self._current()
+        return f"{event.start:%H:%M}–{event.end:%H:%M}" if event else "–"
