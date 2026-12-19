@@ -20,6 +20,8 @@ Die Karte wird automatisch geladen, es ist keine Ressource einzutragen. Einmal B
 
 ## Karte
 
+Beim Anlegen der Karte im Dashboard gibt es einen visuellen Editor: Dort wählst du den Schichtplan (die Person) aus einer Liste aus und kannst optional einen Titel setzen. YAML geht weiterhin:
+
 ```yaml
 type: custom:schichtplan-card
 title: Schichtplan        # optional

@@ -14,7 +14,7 @@ from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
@@ -62,7 +62,7 @@ def _resolve_entry(hass: HomeAssistant, entry_id: str | None) -> ShiftConfigEntr
         raise ServiceValidationError("Kein Schichtplan eingerichtet")
     if len(entries) > 1:
         raise ServiceValidationError(
-            "Mehrere Schichtpläne vorhanden – entry_id (ID oder Name) angeben"
+            "Mehrere Schichtpläne vorhanden – bitte in den Karteneinstellungen einen Plan auswählen (entry_id)"
         )
     return entries[0]
 
@@ -76,6 +76,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={await hass.async_add_executor_job(_version)}")
 
     websocket_api.async_register_command(hass, ws_get_month)
+    websocket_api.async_register_command(hass, ws_list_entries)
 
     async def handle_set_shift(call: ServiceCall) -> None:
         entry = _resolve_entry(hass, call.data.get("entry_id"))
@@ -95,6 +96,18 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_SET_SHIFT, handle_set_shift, SET_SHIFT_SCHEMA)
     return True
+
+
+@websocket_api.websocket_command({vol.Required("type"): "schichtplan/list_entries"})
+@callback
+def ws_list_entries(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Alle eingerichteten Schichtpläne (für den visuellen Karten-Editor)."""
+    entries = [
+        {"entry_id": e.entry_id, "title": e.title}
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED
+    ]
+    connection.send_result(msg["id"], {"entries": entries})
 
 
 @websocket_api.websocket_command(

@@ -38,10 +38,21 @@ class SchichtplanCard extends HTMLElement {
   setConfig(config) {
     this._config = config || {};
     this._render();
+    if (this._hass) this._load();
   }
 
-  static getStubConfig() {
-    return { title: "Schichtplan" };
+  static getConfigElement() {
+    return document.createElement("schichtplan-card-editor");
+  }
+
+  static async getStubConfig(hass) {
+    try {
+      const res = await hass.callWS({ type: `${DOMAIN}/list_entries` });
+      if (res.entries.length > 1) return { entry_id: res.entries[0].entry_id };
+    } catch (err) {
+      /* ignore */
+    }
+    return {};
   }
 
   getCardSize() {
@@ -303,6 +314,79 @@ class SchichtplanCard extends HTMLElement {
         <div class="sum">${summary}</div>
       </ha-card>`;
   }
+}
+
+class SchichtplanCardEditor extends HTMLElement {
+  setConfig(config) {
+    this._config = { ...config };
+    this._render();
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._loadEntries();
+    else if (this._form) this._form.hass = hass;
+  }
+
+  async _loadEntries() {
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/list_entries` });
+      this._entries = res.entries || [];
+    } catch (err) {
+      this._entries = [];
+    }
+    this._render();
+  }
+
+  _resolvedEntry() {
+    const v = this._config && this._config.entry_id;
+    if (!v) return "";
+    const hit = this._entries.find((e) => e.entry_id === v || e.title === v);
+    return hit ? hit.entry_id : v;
+  }
+
+  _render() {
+    if (!this._hass || !this._entries || !this._config) return;
+    const de = ((this._hass.language || "de")).startsWith("de");
+    if (!this._form) {
+      this._form = document.createElement("ha-form");
+      this._form.addEventListener("value-changed", (ev) => this._changed(ev));
+      this.appendChild(this._form);
+    }
+    this._form.hass = this._hass;
+    this._form.data = { entry_id: this._resolvedEntry(), title: this._config.title || "" };
+    this._form.schema = [
+      {
+        name: "entry_id",
+        label: de ? "Schichtplan (Person)" : "Shift plan (person)",
+        selector: {
+          select: {
+            mode: "dropdown",
+            options: this._entries.map((e) => ({ value: e.entry_id, label: e.title })),
+          },
+        },
+      },
+      { name: "title", label: de ? "Titel (optional)" : "Title (optional)", selector: { text: {} } },
+    ];
+    this._form.computeLabel = (schema) => schema.label;
+  }
+
+  _changed(ev) {
+    ev.stopPropagation();
+    const value = ev.detail.value || {};
+    const config = { ...this._config };
+    if (value.entry_id) config.entry_id = value.entry_id;
+    else delete config.entry_id;
+    if (value.title) config.title = value.title;
+    else delete config.title;
+    this._config = config;
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+  }
+}
+
+if (!customElements.get("schichtplan-card-editor")) {
+  customElements.define("schichtplan-card-editor", SchichtplanCardEditor);
 }
 
 if (!customElements.get("schichtplan-card")) {
