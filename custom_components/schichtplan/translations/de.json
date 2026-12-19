@@ -1,0 +1,126 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Schichtplan einrichten",
+        "description": "Name des Plans und die Zeiten der drei Schichten. Endet eine Schicht vor dem Beginn, läuft sie über Mitternacht.",
+        "data": {
+          "name": "Name",
+          "frueh_name": "Frühschicht: Name",
+          "frueh_start": "Frühschicht: Beginn",
+          "frueh_end": "Frühschicht: Ende",
+          "mittel_name": "Mittelschicht: Name",
+          "mittel_start": "Mittelschicht: Beginn",
+          "mittel_end": "Mittelschicht: Ende",
+          "spaet_name": "Spätschicht: Name",
+          "spaet_start": "Spätschicht: Beginn",
+          "spaet_end": "Spätschicht: Ende",
+          "we1_name": "Wochenende 1: Name",
+          "we1_start": "Wochenende 1: Beginn",
+          "we1_end": "Wochenende 1: Ende",
+          "we2_name": "Wochenende 2: Name",
+          "we2_start": "Wochenende 2: Beginn",
+          "we2_end": "Wochenende 2: Ende"
+        }
+      }
+    },
+    "error": {
+      "name_empty": "Name darf nicht leer sein",
+      "same_time": "Beginn und Ende dürfen nicht gleich sein"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Schichtzeiten",
+        "description": "Änderungen gelten sofort auch für bereits eingetragene Tage.",
+        "data": {
+          "frueh_name": "Frühschicht: Name",
+          "frueh_start": "Frühschicht: Beginn",
+          "frueh_end": "Frühschicht: Ende",
+          "mittel_name": "Mittelschicht: Name",
+          "mittel_start": "Mittelschicht: Beginn",
+          "mittel_end": "Mittelschicht: Ende",
+          "spaet_name": "Spätschicht: Name",
+          "spaet_start": "Spätschicht: Beginn",
+          "spaet_end": "Spätschicht: Ende",
+          "we1_name": "Wochenende 1: Name",
+          "we1_start": "Wochenende 1: Beginn",
+          "we1_end": "Wochenende 1: Ende",
+          "we2_name": "Wochenende 2: Name",
+          "we2_start": "Wochenende 2: Beginn",
+          "we2_end": "Wochenende 2: Ende"
+        }
+      }
+    },
+    "error": {
+      "name_empty": "Name darf nicht leer sein",
+      "same_time": "Beginn und Ende dürfen nicht gleich sein"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "today": {
+        "name": "Schicht heute",
+        "state": {
+          "frueh": "Früh",
+          "mittel": "Mittel",
+          "spaet": "Spät",
+          "frei": "Frei",
+          "none": "Nicht geplant",
+          "we1": "WE 1",
+          "we2": "WE 2"
+        }
+      },
+      "tomorrow": {
+        "name": "Schicht morgen",
+        "state": {
+          "frueh": "Früh",
+          "mittel": "Mittel",
+          "spaet": "Spät",
+          "frei": "Frei",
+          "none": "Nicht geplant",
+          "we1": "WE 1",
+          "we2": "WE 2"
+        }
+      }
+    }
+  },
+  "services": {
+    "set_shift": {
+      "name": "Schicht setzen",
+      "description": "Setzt oder löscht die Schicht für einen Tag oder einen Zeitraum.",
+      "fields": {
+        "date": {
+          "name": "Datum",
+          "description": "Tag (bei Zeitraum: erster Tag)."
+        },
+        "end_date": {
+          "name": "Enddatum",
+          "description": "Letzter Tag eines Zeitraums (optional)."
+        },
+        "shift": {
+          "name": "Schicht",
+          "description": "Welche Schicht eingetragen wird."
+        },
+        "entry_id": {
+          "name": "Plan",
+          "description": "ID oder Name des Plans, nur nötig bei mehreren Plänen."
+        }
+      }
+    }
+  },
+  "selector": {
+    "shift": {
+      "options": {
+        "frueh": "Früh",
+        "mittel": "Mittel",
+        "spaet": "Spät",
+        "frei": "Frei",
+        "clear": "Eintrag löschen",
+        "we1": "WE 1",
+        "we2": "WE 2"
+      }
+    }
+  }
+}

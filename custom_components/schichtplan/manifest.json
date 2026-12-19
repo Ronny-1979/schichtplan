@@ -1,0 +1,13 @@
+{
+  "domain": "schichtplan",
+  "name": "Schichtplan",
+  "codeowners": ["@Ronny-1979"],
+  "config_flow": true,
+  "dependencies": ["http", "frontend", "websocket_api"],
+  "documentation": "https://github.com/Ronny-1979/schichtplan",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Ronny-1979/schichtplan/issues",
+  "requirements": [],
+  "version": "0.2.0"
+}
