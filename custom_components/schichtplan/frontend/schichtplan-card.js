@@ -26,7 +26,8 @@ class SchichtplanCard extends HTMLElement {
     const now = new Date();
     this._y = now.getFullYear();
     this._m = now.getMonth();
-    this._tool = "frueh";
+    this._overlay = null;
+    this._onKey = (e) => { if (e.key === "Escape") this._closePopup(); };
     this._days = {};
     this._shifts = null;
     this._error = null;
@@ -64,6 +65,7 @@ class SchichtplanCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._closePopup();
     if (this._unsub) {
       const unsub = this._unsub;
       this._unsub = null;
@@ -130,19 +132,13 @@ class SchichtplanCard extends HTMLElement {
       this._y = now.getFullYear();
       this._m = now.getMonth();
       this._load();
-    } else if (act === "tool") {
-      this._tool = el.dataset.key;
-      this._render();
     } else if (act === "day") {
-      this._setDay(el.dataset.date);
+      this._openPopup(el.dataset.date);
     }
   }
 
-  async _setDay(date) {
+  async _applyShift(date, shift) {
     if (!this._shifts) return;
-    const tool = this._tool;
-    const same = this._days[date] === tool;
-    const shift = tool === "clear" || same ? "clear" : tool;
     if (shift === "clear") delete this._days[date];
     else this._days[date] = shift;
     this._render();
@@ -152,6 +148,85 @@ class SchichtplanCard extends HTMLElement {
       await this._hass.callService(DOMAIN, "set_shift", data);
     } catch (err) {
       this._load();
+    }
+  }
+
+  _openPopup(date) {
+    if (!this._shifts) return;
+    this._closePopup();
+    const t = this._t;
+    const current = this._days[date];
+    const [y, m, d] = date.split("-").map(Number);
+    const heading = new Intl.DateTimeFormat(this._locale, { weekday: "long", day: "numeric", month: "long" }).format(
+      new Date(y, m - 1, d)
+    );
+    const rows = ["frueh", "mittel", "spaet", "we1", "we2"]
+      .map((k) => {
+        const sh = this._shifts[k];
+        return this._popupRow(k, sh.name, `${sh.start}–${sh.end}`, this._color(k), current === k);
+      })
+      .concat(
+        this._popupRow("frei", t.free, t.allDay, this._color("frei"), current === "frei"),
+        this._popupRow("clear", t.clear, "", null, false)
+      )
+      .join("");
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        .backdrop { position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.5);
+          display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+        .dialog { width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; box-sizing: border-box;
+          background: var(--card-background-color, #fff); color: var(--primary-text-color, #000);
+          border-radius: var(--ha-card-border-radius, 12px); padding: 16px; font-family: var(--paper-font-body1_-_font-family, inherit); }
+        .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+        .top h3 { margin: 0; font-size: 18px; font-weight: 500; }
+        .x { background: none; border: 0; cursor: pointer; font-size: 22px; line-height: 1; color: inherit; padding: 4px 8px; }
+        .opt { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 12px;
+          margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc);
+          background: none; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+        .opt:hover { background: var(--secondary-background-color, #eee); }
+        .opt.on { border: 2px solid var(--primary-color, #03a9f4); padding: 11px; }
+        .dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+        .name { flex: 1; font-size: 15px; }
+        .time { font-size: 13px; color: var(--secondary-text-color, #666); }
+        .check { color: var(--primary-color, #03a9f4); width: 16px; text-align: center; }
+      </style>
+      <div class="backdrop" data-act="close">
+        <div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(heading)}">
+          <div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>
+          ${rows}
+        </div>
+      </div>`;
+    root.addEventListener("click", (ev) => {
+      const el = ev.target.closest("[data-act]");
+      if (!el) return;
+      if (el.dataset.act === "close") {
+        if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x")) this._closePopup();
+      } else if (el.dataset.act === "pick") {
+        this._closePopup();
+        this._applyShift(date, el.dataset.key);
+      }
+    });
+    document.body.appendChild(host);
+    document.addEventListener("keydown", this._onKey);
+    this._overlay = host;
+  }
+
+  _popupRow(key, name, time, color, on) {
+    const dot = color
+      ? `<span class="dot" style="background:${color}"></span>`
+      : `<span class="dot" style="border:1px solid var(--divider-color, #ccc)"></span>`;
+    return `<button class="opt ${on ? "on" : ""}" data-act="pick" data-key="${key}">
+      ${dot}<span class="name">${esc(name)}</span><span class="time">${esc(time)}</span>
+      <span class="check">${on ? "✓" : ""}</span></button>`;
+  }
+
+  _closePopup() {
+    document.removeEventListener("keydown", this._onKey);
+    if (this._overlay) {
+      this._overlay.remove();
+      this._overlay = null;
     }
   }
 
@@ -169,11 +244,6 @@ class SchichtplanCard extends HTMLElement {
       .nav { display: flex; align-items: center; gap: 4px; }
       .nav button { background: none; border: 0; padding: 4px 8px; border-radius: 8px; }
       .nav button:hover { background: var(--secondary-background-color); }
-      .tools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 8px 0 12px; }
-      .tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px;
-        border-radius: 10px; border: 1px solid var(--divider-color); background: var(--card-background-color); font-size: 13px; }
-      .tool small { font-size: 10px; color: var(--secondary-text-color); }
-      .tool.on { border: 2px solid var(--primary-color); padding: 5px 1px; }
       .wd, .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
       .wd { font-size: 11px; color: var(--secondary-text-color); text-align: center; margin-bottom: 4px; }
       .day { aspect-ratio: 1 / 1; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color);
@@ -201,22 +271,6 @@ class SchichtplanCard extends HTMLElement {
       .join("");
 
     const keys = ["frueh", "mittel", "spaet", "we1", "we2"];
-    const tools = keys
-      .map((k) => {
-        const s = this._shifts[k];
-        return `<button class="tool ${this._tool === k ? "on" : ""}" data-act="tool" data-key="${k}"
-          style="background: color-mix(in srgb, ${this._color(k)} 25%, transparent)">
-          <span>${esc(s.name)}</span><small>${esc(s.start)}–${esc(s.end)}</small></button>`;
-      })
-      .concat(
-        `<button class="tool ${this._tool === "frei" ? "on" : ""}" data-act="tool" data-key="frei"
-          style="background: color-mix(in srgb, ${this._color("frei")} 25%, transparent)">
-          <span>${esc(t.free)}</span><small>${esc(t.allDay)}</small></button>`,
-        `<button class="tool ${this._tool === "clear" ? "on" : ""}" data-act="tool" data-key="clear">
-          <ha-icon icon="mdi:eraser"></ha-icon><small>${esc(t.clear)}</small></button>`
-      )
-      .join("");
-
     const first = (new Date(this._y, this._m, 1).getDay() + 6) % 7;
     const count = new Date(this._y, this._m + 1, 0).getDate();
     const now = new Date();
@@ -244,7 +298,6 @@ class SchichtplanCard extends HTMLElement {
             <button data-act="next" aria-label="›"><ha-icon icon="mdi:chevron-right"></ha-icon></button>
           </div>
         </div>
-        <div class="tools">${tools}</div>
         <div class="wd">${wd}</div>
         <div class="grid">${cells}</div>
         <div class="sum">${summary}</div>

@@ -4,7 +4,7 @@ Schichtkalender mit Früh-, Mittel- und Spätschicht sowie zwei Wochenend-Schich
 
 ## Was du bekommst
 
-- **Karte** `custom:schichtplan-card`: Monatsansicht, Schicht wählen, Tage antippen (nochmal antippen löscht den Tag)
+- **Karte** `custom:schichtplan-card`: Monatsansicht. Tag antippen, im Popup die Schicht auswählen (oder "Leeren")
 - **Kalender** `calendar.<name>`: jede Schicht als Termin mit echten Zeiten (Schichten über Mitternacht werden unterstützt). Trigger "Kalender-Termin beginnt" funktioniert in Automationen.
 - **Sensoren** `Schicht heute` und `Schicht morgen`: Zustand `frueh`, `mittel`, `spaet`, `we1`, `we2`, `frei` oder `none`. Attribute: `shift_name`, `start`, `end`.
 - **Service** `schichtplan.set_shift`: Tag oder Zeitraum setzen/löschen (für Automationen oder Skripte)
