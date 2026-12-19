@@ -445,7 +445,10 @@ class SchichtplanCardEditor extends HTMLElement {
   }
 
   setConfig(config) {
+    const old = this._config;
     this._config = { ...config };
+    // Nur der Änderungsmarker hat sich geändert: nichts neu aufbauen (sonst springt der Fokus)
+    if (old && old.entry_id === this._config.entry_id && old.title === this._config.title && this._form) return;
     if (this._entries) this._sync();
   }
 
@@ -709,6 +712,9 @@ class SchichtplanCardEditor extends HTMLElement {
         this._error = "";
         this._renderShifts();
       }
+      // Die Änderungen sind schon gespeichert; der Marker schaltet nur "Speichern" im Dialog frei.
+      this._config = { ...this._config, updated: Date.now() };
+      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
     } catch (err) {
       this._error = (err && err.message) || "";
       this._renderShifts();

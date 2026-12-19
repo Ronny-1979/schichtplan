@@ -35,8 +35,8 @@ Die Karte lädt sich automatisch, es ist keine Ressource einzutragen. Nach Insta
 Dashboard bearbeiten → *Karte hinzufügen* → "Schichtplan". Im visuellen Editor:
 
 - **Schichtplan (Person):** Auswahl aus allen eingerichteten Plänen
-- **Schichten:** Für den gewählten Plan siehst du alle Schichten. Mit **+ Schicht hinzufügen** legst du eine neue an, dann Name, Beginn, Ende und Farbe einstellen. Änderungen werden automatisch gespeichert und wirken sofort. Mit dem Mülleimer löschst du eine Schicht, dabei werden alle Tage mit dieser Schicht geleert.
-- **Orte:** darunter legst du Orte an (Name, Farbe, Standard-Ende). Im Kalender-Popup wählst du den Ort und trägst nur den Beginn ein.
+- **Schichten:** Für den gewählten Plan siehst du alle Schichten. Mit **+ Schicht hinzufügen** legst du eine neue an, dann Name, Beginn, Ende und Farbe einstellen. Änderungen werden sofort im Plan gespeichert. Danach wird unten *Speichern* aktiv, damit du den Dialog gewohnt abschließen kannst. Mit dem Mülleimer löschst du eine Schicht, dabei werden alle Tage mit dieser Schicht geleert.
+- **Orte:** darunter legst du Orte an (Name, Farbe, Standard-Ende). Im Kalender-Popup wählst du den Ort, trägst nur den Beginn ein und tippst auf *Speichern*. Ein Ort lässt sich mit einer Schicht am selben Tag kombinieren.
 - **Titel:** optional
 
 Das Ändern der Schichten ist Administratoren vorbehalten. Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.
