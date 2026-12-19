@@ -23,11 +23,16 @@ from .const import CARD_FILE, DOMAIN, SERVICE_SET_SHIFT, STATIC_URL
 from .shifts import (
     CLEAR,
     OFF,
+    check_unique_names,
+    find_place,
     find_shift,
+    get_places,
     get_shifts,
     migrate_options,
     month_days,
+    normalize_places,
     normalize_shifts,
+    place_value,
 )
 from .store import ShiftPlan
 
@@ -44,7 +49,17 @@ SET_SHIFT_SCHEMA = vol.Schema(
         vol.Required("date"): cv.date,
         vol.Optional("end_date"): cv.date,
         vol.Required("shift"): cv.string,
+        vol.Optional("start"): cv.time,
         vol.Optional("entry_id"): cv.string,
+    }
+)
+
+PLACE_ITEM = vol.Schema(
+    {
+        vol.Optional("id"): str,
+        vol.Required("name"): str,
+        vol.Optional("end"): str,
+        vol.Optional("color"): str,
     }
 )
 
@@ -115,12 +130,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             value = OFF
         else:
             info = find_shift(entry.options, ref)
-            if info is None:
-                names = ", ".join(s.name for s in get_shifts(entry.options))
-                raise ServiceValidationError(
-                    f"Schicht '{ref}' gibt es nicht. Verfügbar: {names}, {OFF}, {CLEAR}"
+            place = None if info else find_place(entry.options, ref)
+            if info is not None:
+                value = info.id
+            elif place is not None:
+                if "start" not in call.data:
+                    raise ServiceValidationError(f"Für den Ort '{place.name}' ist 'start' nötig")
+                value = place_value(place.id, call.data["start"])
+            else:
+                names = ", ".join(
+                    [s.name for s in get_shifts(entry.options)]
+                    + [p.name for p in get_places(entry.options)]
                 )
-            value = info.id
+                raise ServiceValidationError(
+                    f"'{ref}' gibt es nicht. Verfügbar: {names}, {OFF}, {CLEAR}"
+                )
         day = start
         while day <= end:
             plan.set_day(day, value)
@@ -173,6 +197,7 @@ def ws_get_month(hass: HomeAssistant, connection, msg: dict) -> None:
             "title": entry.title,
             "days": month_days(plan.days, msg["year"], msg["month"]),
             "shifts": [s.as_dict() for s in get_shifts(entry.options)],
+            "places": [p.as_dict() for p in get_places(entry.options)],
         },
     )
 
@@ -192,6 +217,7 @@ def ws_get_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
             "entry_id": entry.entry_id,
             "title": entry.title,
             "shifts": [s.as_dict() for s in get_shifts(entry.options)],
+            "places": [p.as_dict() for p in get_places(entry.options)],
         },
     )
 
@@ -201,6 +227,7 @@ def ws_get_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
         vol.Required("type"): "schichtplan/set_shifts",
         vol.Optional("entry_id"): str,
         vol.Required("shifts"): [SHIFT_ITEM],
+        vol.Optional("places"): [PLACE_ITEM],
     }
 )
 @websocket_api.require_admin
@@ -212,16 +239,25 @@ def ws_set_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
         return
     try:
         shifts = normalize_shifts(msg["shifts"])
+        if "places" in msg:
+            places = normalize_places(msg["places"])
+        else:
+            places = [p.as_dict() for p in get_places(entry.options)]
+        check_unique_names(shifts, places)
     except ValueError as err:
         connection.send_error(msg["id"], "invalid_format", str(err))
         return
     plan: ShiftPlan = entry.runtime_data
-    old_ids = {s.id for s in get_shifts(entry.options)}
-    removed = old_ids - {s["id"] for s in shifts}
+    old_ids = {s.id for s in get_shifts(entry.options)} | {p.id for p in get_places(entry.options)}
+    removed = old_ids - {s["id"] for s in shifts} - {p["id"] for p in places}
     if removed:
         plan.purge(removed)
-    hass.config_entries.async_update_entry(entry, options={**entry.options, "shifts": shifts})
-    connection.send_result(msg["id"], {"entry_id": entry.entry_id, "shifts": shifts})
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "shifts": shifts, "places": places}
+    )
+    connection.send_result(
+        msg["id"], {"entry_id": entry.entry_id, "shifts": shifts, "places": places}
+    )
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ShiftConfigEntry) -> bool:

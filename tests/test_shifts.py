@@ -106,3 +106,55 @@ def test_normalize_limits_count():
     many = [{"name": f"S{i}", "start": "08:00", "end": "09:00"} for i in range(13)]
     with pytest.raises(ValueError):
         shifts.normalize_shifts(many)
+
+
+# ---- Orte (ohne feste Zeiten, nur Beginn beim Eintragen)
+PLACE = {"id": "pjob2", "name": "Zweitjob", "end": "23:00", "color": "#22c55e"}
+
+
+def popts():
+    return {"shifts": [FRUEH], "places": [PLACE]}
+
+
+def test_place_event_uses_given_start_and_default_end():
+    ev = shifts.event_for_day({"2026-12-19": "pjob2@18:30"}, popts(), date(2026, 12, 19), TZ)
+    assert ev.start == dt(2026, 12, 19, 18, 30) and ev.end == dt(2026, 12, 19, 23)
+    assert ev.name == "Zweitjob" and ev.location == "Zweitjob" and ev.color == "#22c55e"
+
+
+def test_place_start_after_end_falls_back_to_one_hour():
+    ev = shifts.event_for_day({"2026-12-19": "pjob2@23:30"}, popts(), date(2026, 12, 19), TZ)
+    assert ev.end - ev.start == shifts.timedelta(hours=1)
+
+
+def test_deleted_place_or_bad_time_gives_no_event():
+    for value in ("gone@08:00", "pjob2@xx"):
+        assert shifts.event_for_day({"2026-12-19": value}, popts(), date(2026, 12, 19), TZ) is None
+
+
+def test_place_and_shift_on_different_days_in_range():
+    days = {"2026-12-19": "frueh", "2026-12-20": "pjob2@10:00"}
+    evs = shifts.events_between(days, popts(), dt(2026, 12, 19), dt(2026, 12, 21), TZ)
+    assert [e.name for e in evs] == ["Früh", "Zweitjob"]
+
+
+def test_place_value_and_find_place():
+    assert shifts.place_value("pjob2", "08:05") == "pjob2@08:05"
+    assert shifts.find_place(popts(), "zweitjob").id == "pjob2"
+
+
+def test_normalize_places_defaults_and_errors():
+    out = shifts.normalize_places([{"name": " Laden "}])
+    assert out[0]["name"] == "Laden" and out[0]["end"] == "23:00" and out[0]["id"].startswith("p")
+    with pytest.raises(ValueError):
+        shifts.normalize_places([{"name": "frei"}])
+    with pytest.raises(ValueError):
+        shifts.normalize_places([{"name": "A"}, {"name": "a"}])
+    with pytest.raises(ValueError):
+        shifts.normalize_places([{"name": "A", "end": "99:00"}])
+
+
+def test_names_must_be_unique_across_shifts_and_places():
+    with pytest.raises(ValueError):
+        shifts.check_unique_names([FRUEH], [{"id": "p1", "name": "früh"}])
+    shifts.check_unique_names([FRUEH], [{"id": "p1", "name": "Laden"}])

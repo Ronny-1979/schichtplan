@@ -9,9 +9,10 @@ Schichtkalender mit frei definierbaren Schichten. Du tippst im Monatskalender ei
 ## Funktionen
 
 - **Karte** `custom:schichtplan-card` mit Monatsansicht und Popup zur Schichtauswahl. Im visuellen Editor wählst du den Plan (die Person) und verwaltest dessen Schichten.
+- **Orte ohne feste Zeiten:** zum Beispiel für einen Zweitjob. Du legst im Editor nur einen Namen und eine Farbe an. Beim Eintragen eines Tages wählst du den Ort und gibst nur den Beginn ein. Als Ende gilt standardmäßig 23:00 Uhr (pro Ort änderbar). Im Kalender steht der Ort als Terminort.
 - **Eigene Schichten:** bis zu 12 pro Plan, jede mit Name, Beginn, Ende und Farbe. Neue Pläne starten mit Früh, Mittel, Spät, WE Früh und WE Spät, die du ändern, löschen oder ergänzen kannst.
 - **Kalender** `calendar.<name>`: jede Schicht als Termin mit echten Zeiten. Schichten über Mitternacht werden unterstützt. Der Trigger "Kalender-Termin beginnt/endet" funktioniert in Automationen.
-- **Sensoren** "Schicht heute" und "Schicht morgen": Zustand ist der Name der Schicht, `frei` oder `none` (nicht geplant). Attribute: `shift_id`, `color`, `start`, `end`.
+- **Sensoren** "Schicht heute" und "Schicht morgen": Zustand ist der Name der Schicht, `frei` oder `none` (nicht geplant). Attribute: `shift_id`, `color`, `place` (true bei einem Ort), `start`, `end`.
 - **Mehrere Personen:** Die Integration kann mehrfach eingerichtet werden (z. B. "Ronny", "Tina"). Jeder Plan hat eigenen Kalender, eigene Sensoren, eigene Zeiten.
 - **Service** `schichtplan.set_shift`: Tag oder Zeitraum setzen oder löschen.
 
@@ -34,6 +35,7 @@ Dashboard bearbeiten → *Karte hinzufügen* → "Schichtplan". Im visuellen Edi
 
 - **Schichtplan (Person):** Auswahl aus allen eingerichteten Plänen
 - **Schichten:** Für den gewählten Plan siehst du alle Schichten. Mit **+ Schicht hinzufügen** legst du eine neue an, dann Name, Beginn, Ende und Farbe einstellen. Änderungen werden automatisch gespeichert und wirken sofort. Mit dem Mülleimer löschst du eine Schicht, dabei werden alle Tage mit dieser Schicht geleert.
+- **Orte:** darunter legst du Orte an (Name, Farbe, Standard-Ende). Im Kalender-Popup wählst du den Ort und trägst nur den Beginn ein.
 - **Titel:** optional
 
 Das Ändern der Schichten ist Administratoren vorbehalten. Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.
@@ -46,7 +48,7 @@ entry_id: Tina            # Name oder ID des Plans, nötig bei mehreren Plänen
 title: Schichtplan        # optional
 ```
 
-Bedienung: Tag antippen, im Popup die Schicht wählen. "Leeren" löscht den Eintrag, "Frei" markiert den Tag als frei.
+Bedienung: Tag antippen, im Popup die Schicht wählen. Bei einem Ort erscheint ein zweiter Schritt, in dem du nur die Startzeit einträgst (die zuletzt genutzte Zeit ist vorbelegt). "Leeren" löscht den Eintrag, "Frei" markiert den Tag als frei.
 
 ## Service
 
@@ -55,7 +57,8 @@ action: schichtplan.set_shift
 data:
   date: "2026-12-24"
   end_date: "2026-12-31"   # optional
-  shift: Früh              # Name einer Schicht, frei oder clear
+  shift: Früh              # Name einer Schicht oder eines Ortes, frei oder clear
+  start: "18:30"           # nur bei einem Ort nötig
   entry_id: Tina           # nur bei mehreren Plänen
 ```
 
@@ -98,6 +101,7 @@ Die Entity-IDs hängen vom Namen des Plans ab, bitte unter *Geräte & Dienste* n
 ## Hinweise
 
 - Der Plan liegt lokal in `.storage/schichtplan.<id>` und wird beim Entfernen der Integration gelöscht. Er ist Teil der normalen Home-Assistant-Backups.
+- Liegt der Beginn eines Ortes nicht vor dem Ende (z. B. Beginn 23:30 bei Ende 23:00), dauert der Termin eine Stunde.
 - Schichtzeiten gelten für alle Tage eines Plans gleichzeitig. Eine Änderung im Karten-Editor wirkt auch rückwirkend.
 - Umbenannte Schichten behalten ihre eingetragenen Tage, ändern aber den Zustand des Sensors. Automationen, die auf den Namen prüfen, müssen dann angepasst werden.
 - Update von einer älteren Version: Die bisherigen Schichten und Zeiten werden automatisch übernommen. Der Dialog *Konfigurieren* der Integration entfällt, die Schichten pflegst du jetzt in der Karte.

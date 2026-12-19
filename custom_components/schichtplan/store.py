@@ -39,8 +39,8 @@ class ShiftPlan:
 
     @callback
     def purge(self, shift_ids: set[str]) -> int:
-        """Alle Tage entfernen, die eine der (gelöschten) Schichten nutzen."""
-        gone = [k for k, v in self.days.items() if v in shift_ids]
+        """Alle Tage entfernen, die eine der (gelöschten) Schichten oder Orte nutzen."""
+        gone = [k for k, v in self.days.items() if v.partition("@")[0] in shift_ids]
         for key in gone:
             del self.days[key]
         return len(gone)

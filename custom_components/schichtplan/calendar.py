@@ -25,7 +25,8 @@ def _to_event(event: ShiftEvent) -> CalendarEvent:
         start=event.start,
         end=event.end,
         summary=event.name,
-        description=f"Schicht: {event.name}",
+        description=f"Ort: {event.name}" if event.location else f"Schicht: {event.name}",
+        location=event.location,
         uid=f"{event.key}-{event.day.isoformat()}",
     )
 

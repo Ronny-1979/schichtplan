@@ -12,6 +12,10 @@ const TEXTS = {
     plan: "Schichtplan (Person)", title: "Titel (optional)", newShift: "Schicht",
     confirmDelete: (n) => `Schicht "${n}" löschen? Alle Tage mit dieser Schicht werden geleert.`,
     nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
+    places: "Orte", addPlace: "Ort hinzufügen", newPlace: "Ort", noPlaces: "Noch keine Orte angelegt.",
+    placeEnd: "Ende (Standard)", placeHint: "Orte haben keine feste Zeit. Beim Eintragen gibst du nur den Beginn an, als Ende gilt die hier eingestellte Zeit.",
+    placeStart: "Beginn", placeAsk: "Beginn wählen", from: "ab", until: "Ende", save: "Speichern", back: "Zurück", needTime: "Bitte einen Beginn angeben.",
+    confirmDeletePlace: (n) => `Ort "${n}" löschen? Alle Tage mit diesem Ort werden geleert.`,
   },
   en: {
     today: "Today", free: "Off", allDay: "all day", clear: "Clear", error: "Shift plan not reachable",
@@ -20,6 +24,10 @@ const TEXTS = {
     plan: "Shift plan (person)", title: "Title (optional)", newShift: "Shift",
     confirmDelete: (n) => `Delete shift "${n}"? All days using it will be cleared.`,
     nightHint: "A shift ending before its start runs past midnight.",
+    places: "Places", addPlace: "Add place", newPlace: "Place", noPlaces: "No places yet.",
+    placeEnd: "End (default)", placeHint: "Places have no fixed times. When you enter a day you only give the start; the end is the time set here.",
+    placeStart: "Start", placeAsk: "Choose start", from: "from", until: "End", save: "Save", back: "Back", needTime: "Please enter a start time.",
+    confirmDeletePlace: (n) => `Delete place "${n}"? All days using it will be cleared.`,
   },
 };
 const textsFor = (hass) => (((hass && hass.language) || "de").startsWith("de") ? TEXTS.de : TEXTS.en);
@@ -40,6 +48,8 @@ class SchichtplanCard extends HTMLElement {
     this._days = {};
     this._shifts = null;
     this._map = {};
+    this._places = [];
+    this._placeMap = {};
     this._error = null;
     this._unsub = null;
     this._overlay = null;
@@ -118,6 +128,8 @@ class SchichtplanCard extends HTMLElement {
       this._days = res.days || {};
       this._shifts = res.shifts || [];
       this._map = Object.fromEntries(this._shifts.map((s) => [s.id, s]));
+      this._places = res.places || [];
+      this._placeMap = Object.fromEntries(this._places.map((p) => [p.id, p]));
       this._title = res.title;
       this._error = null;
     } catch (err) {
@@ -127,9 +139,15 @@ class SchichtplanCard extends HTMLElement {
     this._render();
   }
 
-  _info(key) {
-    if (key === "frei") return { id: "frei", name: this._t.free, color: FREE_COLOR };
-    return this._map[key] || null;
+  _info(value) {
+    if (!value) return null;
+    if (value === "frei") return { id: "frei", name: this._t.free, color: FREE_COLOR };
+    const [ref, at] = value.split("@");
+    if (at) {
+      const p = this._placeMap[ref];
+      return p ? { id: p.id, name: p.name, color: p.color, start: at, place: true } : null;
+    }
+    return this._map[value] || null;
   }
 
   _short(info) {
@@ -156,13 +174,16 @@ class SchichtplanCard extends HTMLElement {
     }
   }
 
-  async _applyShift(date, shift) {
+  async _applyShift(date, key, start) {
     if (!this._shifts) return;
-    if (shift === "clear") delete this._days[date];
-    else this._days[date] = shift;
+    const place = this._placeMap[key];
+    if (key === "clear") delete this._days[date];
+    else this._days[date] = place ? `${key}@${start}` : key;
     this._render();
-    const data = { date, shift: shift === "clear" || shift === "frei" ? shift : (this._map[shift] || {}).name };
-    if (!data.shift) return;
+    const name = key === "clear" || key === "frei" ? key : (place || this._map[key] || {}).name;
+    if (!name) return;
+    const data = { date, shift: name };
+    if (place) data.start = start;
     if (this._config && this._config.entry_id) data.entry_id = this._config.entry_id;
     try {
       await this._hass.callService(DOMAIN, "set_shift", data);
@@ -175,18 +196,39 @@ class SchichtplanCard extends HTMLElement {
     if (!this._shifts) return;
     this._closePopup();
     const t = this._t;
-    const current = this._days[date];
+    const current = this._days[date] || "";
+    const [curRef, curAt] = current.split("@");
     const [y, m, d] = date.split("-").map(Number);
     const heading = new Intl.DateTimeFormat(this._locale, { weekday: "long", day: "numeric", month: "long" }).format(
       new Date(y, m - 1, d)
     );
-    const rows = this._shifts
-      .map((s) => this._popupRow(s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), current === s.id))
-      .concat(
-        this._popupRow("frei", t.free, t.allDay, FREE_COLOR, current === "frei"),
-        this._popupRow("clear", t.clear, "", null, false)
-      )
-      .join("");
+    const listView = () => {
+      const rows = this._shifts
+        .map((s) => this._popupRow("pick", s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), current === s.id))
+        .concat(
+          this._places.map((p) =>
+            this._popupRow("place", p.id, p.name, curAt && curRef === p.id ? `${t.from} ${curAt}` : t.placeAsk, safeColor(p.color), curRef === p.id && !!curAt)
+          ),
+          this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, current === "frei"),
+          this._popupRow("pick", "clear", t.clear, "", null, false)
+        )
+        .join("");
+      return `<div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>${rows}`;
+    };
+    const lastStart = (id) => {
+      try { return window.localStorage.getItem(`schichtplan_start_${id}`) || ""; } catch (err) { return ""; }
+    };
+    const placeView = (p) => {
+      const value = curRef === p.id && curAt ? curAt : lastStart(p.id) || "08:00";
+      return `<div class="top"><button class="x" data-act="back" aria-label="${esc(t.back)}">‹</button><h3>${esc(p.name)}</h3>
+          <button class="x" data-act="close" aria-label="×">×</button></div>
+        <div class="hint">${esc(heading)}</div>
+        <label class="lbl" for="st">${esc(t.placeStart)}</label>
+        <input id="st" class="ti" type="time" value="${esc(value)}">
+        <div class="hint">${esc(t.until)}: ${esc(p.end)}</div>
+        <div class="err" id="err"></div>
+        <button class="save" data-act="save" data-key="${esc(p.id)}">${esc(t.save)}</button>`;
+    };
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
@@ -196,8 +238,8 @@ class SchichtplanCard extends HTMLElement {
         .dialog { width: 100%; max-width: 380px; max-height: 90vh; overflow-y: auto; box-sizing: border-box;
           background: var(--card-background-color, #fff); color: var(--primary-text-color, #000);
           border-radius: var(--ha-card-border-radius, 12px); padding: 16px; font-family: var(--paper-font-body1_-_font-family, inherit); }
-        .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
-        .top h3 { margin: 0; font-size: 18px; font-weight: 500; }
+        .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; gap: 8px; }
+        .top h3 { margin: 0; font-size: 18px; font-weight: 500; flex: 1; }
         .x { background: none; border: 0; cursor: pointer; font-size: 22px; line-height: 1; color: inherit; padding: 4px 8px; }
         .opt { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 12px;
           margin-bottom: 8px; border-radius: 10px; border: 1px solid var(--divider-color, #ccc);
@@ -208,21 +250,44 @@ class SchichtplanCard extends HTMLElement {
         .name { flex: 1; font-size: 15px; }
         .time { font-size: 13px; color: var(--secondary-text-color, #666); }
         .check { color: var(--primary-color, #03a9f4); width: 16px; text-align: center; }
+        .hint { font-size: 13px; color: var(--secondary-text-color, #666); margin: 6px 0 12px; }
+        .lbl { display: block; font-size: 13px; color: var(--secondary-text-color, #666); margin-bottom: 4px; }
+        .ti { font: inherit; font-size: 22px; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px;
+          color: var(--primary-text-color, #000); background: var(--secondary-background-color, #eee); border: 1px solid var(--divider-color, #ccc); }
+        .err { color: var(--error-color, #d00); font-size: 13px; min-height: 18px; margin-top: 8px; }
+        .save { width: 100%; margin-top: 8px; padding: 12px; border: 0; border-radius: 10px; cursor: pointer; font: inherit;
+          background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
       </style>
-      <div class="backdrop" data-act="close">
-        <div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(heading)}">
-          <div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>
-          ${rows}
-        </div>
-      </div>`;
+      <div class="backdrop" data-act="close"><div class="dialog" role="dialog" aria-modal="true" aria-label="${esc(heading)}">${listView()}</div></div>`;
+    const dialog = root.querySelector(".dialog");
     root.addEventListener("click", (ev) => {
       const el = ev.target.closest("[data-act]");
       if (!el) return;
-      if (el.dataset.act === "close") {
+      const act = el.dataset.act;
+      if (act === "close") {
         if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x")) this._closePopup();
-      } else if (el.dataset.act === "pick") {
+      } else if (act === "pick") {
         this._closePopup();
         this._applyShift(date, el.dataset.key);
+      } else if (act === "place") {
+        const p = this._placeMap[el.dataset.key];
+        if (p) {
+          dialog.innerHTML = placeView(p);
+          const input = root.querySelector("#st");
+          if (input) input.focus();
+        }
+      } else if (act === "back") {
+        dialog.innerHTML = listView();
+      } else if (act === "save") {
+        const input = root.querySelector("#st");
+        if (!input || !input.value) {
+          root.querySelector("#err").textContent = t.needTime;
+          return;
+        }
+        const id = el.dataset.key;
+        try { window.localStorage.setItem(`schichtplan_start_${id}`, input.value); } catch (err) { /* ignore */ }
+        this._closePopup();
+        this._applyShift(date, id, input.value.slice(0, 5));
       }
     });
     document.body.appendChild(host);
@@ -230,11 +295,11 @@ class SchichtplanCard extends HTMLElement {
     this._overlay = host;
   }
 
-  _popupRow(key, name, time, color, on) {
+  _popupRow(act, key, name, time, color, on) {
     const dot = color
       ? `<span class="dot" style="background:${color}"></span>`
       : `<span class="dot" style="border:1px solid var(--divider-color, #ccc)"></span>`;
-    return `<button class="opt ${on ? "on" : ""}" data-act="pick" data-key="${esc(key)}">
+    return `<button class="opt ${on ? "on" : ""}" data-act="${act}" data-key="${esc(key)}">
       ${dot}<span class="name">${esc(name)}</span><span class="time">${esc(time)}</span>
       <span class="check">${on ? "✓" : ""}</span></button>`;
   }
@@ -296,11 +361,12 @@ class SchichtplanCard extends HTMLElement {
       if (info) counts[info.id] = (counts[info.id] || 0) + 1;
       const color = info ? safeColor(info.color) : null;
       const bg = color ? `style="background: color-mix(in srgb, ${color} 30%, transparent)"` : "";
-      const label = info ? esc(this._short(info)) : "";
+      const label = info ? esc(info.place ? info.start : this._short(info)) : "";
       cells += `<button class="day ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span><small>${label}</small></button>`;
     }
     const summary = this._shifts
+      .concat(this._places)
       .filter((s) => counts[s.id] > 0)
       .map((s) => `${counts[s.id]} ${esc(s.name)}`)
       .join(", ");
@@ -327,6 +393,7 @@ class SchichtplanCardEditor extends HTMLElement {
     super();
     this._entries = null;
     this._shifts = null;
+    this._places = [];
     this._shiftsFor = null;
     this._timer = null;
     this._error = "";
@@ -393,8 +460,10 @@ class SchichtplanCardEditor extends HTMLElement {
       const res = await this._hass.callWS({ type: `${DOMAIN}/get_shifts`, entry_id: id });
       if (this._shiftsFor !== id) return;
       this._shifts = res.shifts || [];
+      this._places = res.places || [];
     } catch (err) {
       this._shifts = [];
+      this._places = [];
       this._error = (err && err.message) || "";
     }
     this._renderShifts();
@@ -499,9 +568,30 @@ class SchichtplanCardEditor extends HTMLElement {
     hint.className = "sp-hint";
     hint.textContent = t.nightHint;
     list.appendChild(hint);
+
+    const pHead = document.createElement("div");
+    pHead.className = "sp-head";
+    pHead.textContent = t.places;
+    list.appendChild(pHead);
+    this._places.forEach((p, i) => list.appendChild(this._row(p, i, "place")));
+    if (!this._places.length) {
+      const e = document.createElement("div");
+      e.className = "sp-empty";
+      e.textContent = t.noPlaces;
+      list.appendChild(e);
+    }
+    const addP = document.createElement("button");
+    addP.className = "sp-add";
+    addP.textContent = `+ ${t.addPlace}`;
+    addP.addEventListener("click", () => this._addPlace());
+    list.appendChild(addP);
+    const pHint = document.createElement("div");
+    pHint.className = "sp-hint";
+    pHint.textContent = t.placeHint;
+    list.appendChild(pHint);
   }
 
-  _row(shift, index) {
+  _row(shift, index, kind = "shift") {
     const t = this._t;
     const row = document.createElement("div");
     row.className = "sp-row";
@@ -526,7 +616,7 @@ class SchichtplanCardEditor extends HTMLElement {
     del.className = "sp-del";
     del.setAttribute("aria-label", t.del);
     del.innerHTML = '<ha-icon icon="mdi:delete-outline"></ha-icon>';
-    del.addEventListener("click", () => this._deleteShift(index));
+    del.addEventListener("click", () => (kind === "place" ? this._deletePlace(index) : this._deleteShift(index)));
     line1.append(color, name, del);
 
     const line2 = document.createElement("div");
@@ -537,7 +627,12 @@ class SchichtplanCardEditor extends HTMLElement {
     const l2 = document.createElement("span");
     l2.className = "sp-lbl";
     l2.textContent = t.end;
-    line2.append(l1, input("time", shift.start, "sp-time", "start", t.start), l2, input("time", shift.end, "sp-time", "end", t.end));
+    if (kind === "place") {
+      l2.textContent = t.placeEnd;
+      line2.append(l2, input("time", shift.end || "23:00", "sp-time", "end", t.placeEnd));
+    } else {
+      line2.append(l1, input("time", shift.start, "sp-time", "start", t.start), l2, input("time", shift.end, "sp-time", "end", t.end));
+    }
     row.append(line1, line2);
     return row;
   }
@@ -553,15 +648,21 @@ class SchichtplanCardEditor extends HTMLElement {
   async _save() {
     const id = this._shiftsFor;
     if (!id || !this._shifts) return;
-    const payload = this._shifts.map((s) => {
+    const shifts = this._shifts.map((s) => {
       const item = { name: s.name, start: s.start, end: s.end, color: safeColor(s.color) };
       if (s.id) item.id = s.id;
       return item;
     });
+    const places = this._places.map((p) => {
+      const item = { name: p.name, end: p.end || "23:00", color: safeColor(p.color) };
+      if (p.id) item.id = p.id;
+      return item;
+    });
     try {
-      const res = await this._hass.callWS({ type: `${DOMAIN}/set_shifts`, entry_id: id, shifts: payload });
-      if (this._shiftsFor === id && res.shifts.length === this._shifts.length) {
-        res.shifts.forEach((s, i) => { this._shifts[i].id = s.id; });
+      const res = await this._hass.callWS({ type: `${DOMAIN}/set_shifts`, entry_id: id, shifts, places });
+      if (this._shiftsFor === id) {
+        if (res.shifts.length === this._shifts.length) res.shifts.forEach((s, i) => { this._shifts[i].id = s.id; });
+        if (res.places.length === this._places.length) res.places.forEach((p, i) => { this._places[i].id = p.id; });
       }
       if (this._error) {
         this._error = "";
@@ -577,7 +678,7 @@ class SchichtplanCardEditor extends HTMLElement {
     if (!this._shifts) return;
     const t = this._t;
     let n = this._shifts.length + 1;
-    const names = new Set(this._shifts.map((s) => s.name.toLowerCase()));
+    const names = new Set(this._shifts.concat(this._places).map((s) => s.name.toLowerCase()));
     while (names.has(`${t.newShift} ${n}`.toLowerCase())) n += 1;
     this._shifts.push({ name: `${t.newShift} ${n}`, start: "08:00", end: "16:00", color: PALETTE[this._shifts.length % PALETTE.length] });
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
@@ -590,6 +691,28 @@ class SchichtplanCardEditor extends HTMLElement {
     if (!s) return;
     if (!window.confirm(this._t.confirmDelete(s.name))) return;
     this._shifts.splice(index, 1);
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    this._renderShifts();
+    await this._save();
+  }
+
+  async _addPlace() {
+    if (!this._shifts) return;
+    const t = this._t;
+    let n = this._places.length + 1;
+    const taken = new Set(this._shifts.concat(this._places).map((x) => x.name.toLowerCase()));
+    while (taken.has(`${t.newPlace} ${n}`.toLowerCase())) n += 1;
+    this._places.push({ name: `${t.newPlace} ${n}`, end: "23:00", color: PALETTE[(this._places.length + 5) % PALETTE.length] });
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    this._renderShifts();
+    await this._save();
+  }
+
+  async _deletePlace(index) {
+    const p = this._places[index];
+    if (!p) return;
+    if (!window.confirm(this._t.confirmDeletePlace(p.name))) return;
+    this._places.splice(index, 1);
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this._renderShifts();
     await this._save();

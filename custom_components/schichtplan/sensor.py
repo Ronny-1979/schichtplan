@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import NONE, OFF, event_for_day, get_shifts, shift_map
+from .shifts import NONE, OFF, event_for_day, get_places, get_shifts
 from .store import ShiftPlan
 
 
@@ -65,27 +65,29 @@ class ShiftDaySensor(SensorEntity):
 
     @property
     def options(self) -> list[str]:
-        return [s.name for s in get_shifts(self._entry.options)] + [OFF, NONE]
+        opts = self._entry.options
+        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, NONE]
+
+    def _event(self):
+        return event_for_day(
+            self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
+        )
 
     @property
     def native_value(self) -> str:
-        value = self._plan.days.get(self._day.isoformat())
-        if value == OFF:
+        if self._plan.days.get(self._day.isoformat()) == OFF:
             return OFF
-        info = shift_map(self._entry.options).get(value or "")
-        return info.name if info else NONE
+        event = self._event()
+        return event.name if event else NONE
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {"date": self._day.isoformat()}
-        value = self._plan.days.get(self._day.isoformat())
-        info = shift_map(self._entry.options).get(value or "")
-        if info:
-            event = event_for_day(
-                self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
-            )
-            attrs["shift_id"] = info.id
-            attrs["color"] = info.color
-            attrs["start"] = event.start.isoformat() if event else None
-            attrs["end"] = event.end.isoformat() if event else None
+        event = self._event()
+        if event:
+            attrs["shift_id"] = event.key
+            attrs["color"] = event.color
+            attrs["place"] = event.location is not None
+            attrs["start"] = event.start.isoformat()
+            attrs["end"] = event.end.isoformat()
         return attrs

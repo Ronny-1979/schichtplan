@@ -46,11 +46,15 @@
         },
         "shift": {
           "name": "Schicht",
-          "description": "Name der Schicht, \"frei\" oder \"clear\" zum Löschen des Eintrags."
+          "description": "Name einer Schicht oder eines Ortes, \"frei\" oder \"clear\" zum Löschen des Eintrags."
         },
         "entry_id": {
           "name": "Plan",
           "description": "ID oder Name des Plans, nur nötig bei mehreren Plänen."
+        },
+        "start": {
+          "name": "Beginn",
+          "description": "Startzeit, nur nötig bei einem Ort."
         }
       }
     }

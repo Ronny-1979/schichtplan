@@ -46,11 +46,15 @@
         },
         "shift": {
           "name": "Shift",
-          "description": "Name of the shift, \"frei\" (off) or \"clear\" to remove the entry."
+          "description": "Name of a shift or place, \"frei\" (off) or \"clear\" to remove the entry."
         },
         "entry_id": {
           "name": "Plan",
           "description": "ID or name of the plan, only needed with several plans."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start time, only needed for a place."
         }
       }
     }

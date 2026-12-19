@@ -15,6 +15,11 @@ set_shift:
       example: "Früh"
       selector:
         text:
+    start:
+      required: false
+      example: "18:30"
+      selector:
+        time:
     entry_id:
       required: false
       selector:

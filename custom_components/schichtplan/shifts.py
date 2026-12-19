@@ -14,6 +14,8 @@ CLEAR = "clear"
 RESERVED = {OFF, NONE, CLEAR}
 MAX_SHIFTS = 12
 MAX_NAME = 30
+MAX_PLACES = 12
+DEFAULT_PLACE_END = "23:00"
 
 PALETTE = [
     "#f59e0b", "#14b8a6", "#8b5cf6", "#ec4899", "#3b82f6", "#22c55e",
@@ -53,14 +55,34 @@ class ShiftInfo:
 
 
 @dataclass(frozen=True)
+class PlaceInfo:
+    """Ort (z. B. Zweitjob): ohne feste Zeiten, beim Eintragen wird nur der Beginn angegeben."""
+
+    id: str
+    name: str
+    end: time
+    color: str
+
+    def as_dict(self) -> dict[str, str]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "end": self.end.strftime("%H:%M"),
+            "color": self.color,
+        }
+
+
+@dataclass(frozen=True)
 class ShiftEvent:
-    """Eine konkrete Schicht an einem Datum."""
+    """Eine konkrete Schicht oder ein Orts-Einsatz an einem Datum."""
 
     key: str
     name: str
     day: date
     start: datetime
     end: datetime
+    color: str = ""
+    location: str | None = None
 
 
 def parse_time(value: str | time) -> time:
@@ -113,6 +135,46 @@ def get_shifts(options: dict) -> list[ShiftInfo]:
 
 def shift_map(options: dict) -> dict[str, ShiftInfo]:
     return {s.id: s for s in get_shifts(options)}
+
+
+def get_places(options: dict) -> list[PlaceInfo]:
+    """Alle Orte eines Plans in Anzeigereihenfolge."""
+    result: list[PlaceInfo] = []
+    for item in options.get("places") or []:
+        try:
+            result.append(
+                PlaceInfo(
+                    item["id"],
+                    item["name"],
+                    parse_time(item.get("end") or DEFAULT_PLACE_END),
+                    item.get("color") or PALETTE[(len(result) + 5) % len(PALETTE)],
+                )
+            )
+        except (KeyError, ValueError, TypeError):
+            continue
+    return result
+
+
+def place_map(options: dict) -> dict[str, PlaceInfo]:
+    return {p.id: p for p in get_places(options)}
+
+
+def find_place(options: dict, ref: str) -> PlaceInfo | None:
+    """Ort per ID oder Name (ohne Groß-/Kleinschreibung) finden."""
+    places = get_places(options)
+    for p in places:
+        if p.id == ref:
+            return p
+    folded = ref.casefold()
+    for p in places:
+        if p.name.casefold() == folded:
+            return p
+    return None
+
+
+def place_value(place_id: str, start: str | time) -> str:
+    """Tageswert für einen Ort: '<id>@HH:MM'."""
+    return f"{place_id}@{parse_time(start).strftime('%H:%M')}"
 
 
 def find_shift(options: dict, ref: str) -> ShiftInfo | None:
@@ -172,6 +234,51 @@ def normalize_shifts(raw: list[dict]) -> list[dict[str, str]]:
     return out
 
 
+def normalize_places(raw: list[dict]) -> list[dict[str, str]]:
+    """Orte prüfen und normalisieren. Wirft ValueError mit lesbarer Meldung."""
+    if len(raw) > MAX_PLACES:
+        raise ValueError(f"Maximal {MAX_PLACES} Orte")
+    out: list[dict[str, str]] = []
+    names: set[str] = set()
+    ids: set[str] = set()
+    for i, item in enumerate(raw):
+        name = str(item.get("name", "")).strip()
+        if not name:
+            raise ValueError("Der Name des Ortes darf nicht leer sein")
+        if len(name) > MAX_NAME:
+            raise ValueError(f"Der Name ist zu lang (max. {MAX_NAME} Zeichen)")
+        if name.casefold() in RESERVED:
+            raise ValueError(f"'{name}' ist ein reservierter Name")
+        if name.casefold() in names:
+            raise ValueError(f"Der Name '{name}' kommt doppelt vor")
+        try:
+            end = parse_time(item.get("end") or DEFAULT_PLACE_END)
+        except (ValueError, TypeError) as err:
+            raise ValueError(f"Ungültige Endzeit bei '{name}'") from err
+        color = item.get("color") or PALETTE[(i + 5) % len(PALETTE)]
+        if not _HEX.fullmatch(color):
+            raise ValueError(f"Ungültige Farbe bei '{name}'")
+        pid = item.get("id") or "p" + uuid4().hex[:6]
+        if not _ID.fullmatch(pid) or pid in RESERVED or pid in ids:
+            raise ValueError(f"Ungültige oder doppelte ID bei '{name}'")
+        names.add(name.casefold())
+        ids.add(pid)
+        out.append({"id": pid, "name": name, "end": end.strftime("%H:%M"), "color": color.lower()})
+    return out
+
+
+def check_unique_names(shifts: list[dict], places: list[dict]) -> None:
+    """Schichten und Orte teilen sich Namen (Sensor, Service): keine Doppelungen."""
+    names = {s["name"].casefold() for s in shifts}
+    for place in places:
+        if place["name"].casefold() in names:
+            raise ValueError(f"Der Name '{place['name']}' ist bei Schichten und Orten doppelt")
+    ids = {s["id"] for s in shifts}
+    for place in places:
+        if place["id"] in ids:
+            raise ValueError(f"Doppelte ID '{place['id']}'")
+
+
 def window(day: date, info: ShiftInfo, tz: tzinfo) -> tuple[datetime, datetime]:
     """Start/Ende einer Schicht. Ende <= Start bedeutet: endet am Folgetag."""
     start = datetime.combine(day, info.start, tzinfo=tz)
@@ -181,30 +288,55 @@ def window(day: date, info: ShiftInfo, tz: tzinfo) -> tuple[datetime, datetime]:
     return start, end
 
 
-def event_for_day(days: dict[str, str], options: dict, day: date, tz: tzinfo) -> ShiftEvent | None:
-    """Schicht-Event für einen Tag (None bei frei, nicht geplant oder gelöschter Schicht)."""
-    info = shift_map(options).get(days.get(day.isoformat(), ""))
+def _event(
+    shifts: dict[str, ShiftInfo], places: dict[str, PlaceInfo], value: str, day: date, tz: tzinfo
+) -> ShiftEvent | None:
+    """Eintrag eines Tages in ein Event wandeln (None bei frei, unbekannt oder gelöscht)."""
+    ref, _, at = value.partition("@")
+    if at:
+        place = places.get(ref)
+        if place is None:
+            return None
+        try:
+            start_t = parse_time(at)
+        except ValueError:
+            return None
+        start = datetime.combine(day, start_t, tzinfo=tz)
+        end = datetime.combine(day, place.end, tzinfo=tz)
+        if end <= start:
+            end = start + timedelta(hours=1)
+        return ShiftEvent(place.id, place.name, day, start, end, place.color, place.name)
+    info = shifts.get(value)
     if info is None:
         return None
     start, end = window(day, info, tz)
-    return ShiftEvent(info.id, info.name, day, start, end)
+    return ShiftEvent(info.id, info.name, day, start, end, info.color)
+
+
+def event_for_day(days: dict[str, str], options: dict, day: date, tz: tzinfo) -> ShiftEvent | None:
+    """Event für einen Tag (None bei frei, nicht geplant oder gelöschter Schicht/Ort)."""
+    value = days.get(day.isoformat())
+    if not value:
+        return None
+    return _event(shift_map(options), place_map(options), value, day, tz)
 
 
 def events_between(
     days: dict[str, str], options: dict, start: datetime, end: datetime, tz: tzinfo
 ) -> list[ShiftEvent]:
-    """Alle Schichten, die den Zeitraum [start, end) berühren (inkl. Nachtschicht von gestern)."""
+    """Alle Einträge, die den Zeitraum [start, end) berühren (inkl. Nachtschicht von gestern)."""
     shifts = shift_map(options)
+    places = place_map(options)
     first = start.astimezone(tz).date() - timedelta(days=1)
     last = end.astimezone(tz).date()
     result: list[ShiftEvent] = []
     day = first
     while day <= last:
-        info = shifts.get(days.get(day.isoformat(), ""))
-        if info is not None:
-            s, e = window(day, info, tz)
-            if e > start and s < end:
-                result.append(ShiftEvent(info.id, info.name, day, s, e))
+        value = days.get(day.isoformat())
+        if value:
+            ev = _event(shifts, places, value, day, tz)
+            if ev and ev.end > start and ev.start < end:
+                result.append(ev)
         day += timedelta(days=1)
     return sorted(result, key=lambda ev: ev.start)
 
