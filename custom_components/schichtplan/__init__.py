@@ -22,8 +22,10 @@ from homeassistant.helpers.typing import ConfigType
 from .const import CARD_FILE, DOMAIN, SERVICE_SET_SHIFT, STATIC_URL
 from .shifts import (
     CLEAR,
+    CUSTOM,
     OFF,
     check_unique_names,
+    custom_value,
     find_place,
     find_shift,
     get_places,
@@ -50,6 +52,8 @@ SET_SHIFT_SCHEMA = vol.Schema(
         vol.Optional("end_date"): cv.date,
         vol.Required("shift"): cv.string,
         vol.Optional("start"): cv.time,
+        vol.Optional("end"): cv.time,
+        vol.Optional("title"): cv.string,
         vol.Optional("remove", default=False): cv.boolean,
         vol.Optional("entry_id"): cv.string,
     }
@@ -130,6 +134,16 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             value = None
         elif ref.casefold() == OFF:
             value = OFF
+        elif ref.casefold() == CUSTOM:
+            missing = [k for k in ("title", "start", "end") if k not in call.data]
+            if missing:
+                raise ServiceValidationError(
+                    f"Für einen eigenen Eintrag fehlt: {', '.join(missing)}"
+                )
+            try:
+                value = custom_value(call.data["title"], call.data["start"], call.data["end"])
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
         else:
             info = find_shift(entry.options, ref)
             place = None if info else find_place(entry.options, ref)

@@ -72,6 +72,14 @@
         "remove": {
           "name": "Entfernen",
           "description": "Nur diesen Eintrag vom Tag entfernen, statt ihn hinzuzufügen."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Titel eines eigenen Eintrags (shift: custom)."
+        },
+        "end": {
+          "name": "Ende",
+          "description": "Endzeit eines eigenen Eintrags (shift: custom)."
         }
       }
     }

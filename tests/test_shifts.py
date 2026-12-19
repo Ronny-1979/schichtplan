@@ -217,3 +217,21 @@ def test_current_event():
     assert ev.name == "Zweitjob" and ev.end.hour == 23
     assert cur(days, o, dt(2026, 12, 19, 2, 0), TZ).name == "Nacht"  # Nachtschicht von gestern
     assert cur(days, o, dt(2026, 12, 19, 13, 30), TZ) is None  # Ende ist exklusiv
+
+
+def test_custom_entry():
+    v = shifts.custom_value("  Arzt   Termin ", "14:00", "15:30")
+    assert v == "~14:00-15:30~Arzt Termin"
+    assert shifts.parse_custom(v)[0] == "Arzt Termin"
+    cur = shifts.merge_entry(shifts.merge_entry([], "frueh"), v)
+    assert cur == ["frueh", v]
+    # Schicht wechseln behält den eigenen Eintrag, Orte und eigene Einträge werden nach Zeit sortiert
+    assert shifts.merge_entry(cur, "spaet") == ["spaet", v]
+    assert shifts.merge_entry(cur, "pj@08:00") == ["frueh", "pj@08:00", v]
+    assert shifts.remove_entry(cur, v) == ["frueh"]
+    assert shifts.merge_entry(cur, "frei") == ["frei"]
+    evs = shifts.events_for_day({"2026-12-19": cur}, opts(FRUEH), date(2026, 12, 19), TZ)
+    assert [e.name for e in evs] == ["Früh", "Arzt Termin"]
+    assert evs[1].start.hour == 14 and evs[1].end.minute == 30
+    with pytest.raises(ValueError):
+        shifts.custom_value("   ", "14:00", "15:00")

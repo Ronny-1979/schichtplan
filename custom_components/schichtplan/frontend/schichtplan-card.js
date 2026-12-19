@@ -3,6 +3,15 @@
 const DOMAIN = "schichtplan";
 const EVENT = "schichtplan_updated";
 const FREE_COLOR = "#94a3b8";
+const CUSTOM_COLOR = "#64748b";
+const isCustom = (v) => v.startsWith("~");
+const isExtra = (v) => isCustom(v) || v.includes("@");
+const entryId = (v) => (isCustom(v) ? v : v.split("@")[0]);
+const parseCustom = (v) => {
+  const m = /^~(\d{2}:\d{2})-(\d{2}:\d{2})~(.+)$/s.exec(v);
+  return m ? { start: m[1], end: m[2], title: m[3] } : null;
+};
+const startKey = (v) => (isCustom(v) ? v.slice(1, 6) : v.split("@")[1] || "");
 const PALETTE = ["#f59e0b", "#14b8a6", "#8b5cf6", "#ec4899", "#3b82f6", "#22c55e", "#ef4444", "#06b6d4", "#a855f7", "#eab308", "#f97316", "#64748b"];
 const TEXTS = {
   de: {
@@ -14,7 +23,7 @@ const TEXTS = {
     nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
     places: "Orte", addPlace: "Ort hinzufügen", newPlace: "Ort", noPlaces: "Noch keine Orte angelegt.",
     placeEnd: "Ende (Standard)", placeHint: "Orte haben keine feste Zeit. Beim Eintragen gibst du nur den Beginn an, als Ende gilt die hier eingestellte Zeit.",
-    done: "Fertig", removeEntry: "Vom Tag entfernen",
+    done: "Fertig", removeEntry: "Vom Tag entfernen", customNew: "Eigener Eintrag", customTitle: "Titel", needTitle: "Bitte einen Titel angeben.",
     placeStart: "Beginn", placeAsk: "Beginn wählen", from: "ab", until: "Ende", save: "Speichern", back: "Zurück", needTime: "Bitte einen Beginn angeben.",
     confirmDeletePlace: (n) => `Ort "${n}" löschen? Alle Tage mit diesem Ort werden geleert.`,
   },
@@ -27,7 +36,7 @@ const TEXTS = {
     nightHint: "A shift ending before its start runs past midnight.",
     places: "Places", addPlace: "Add place", newPlace: "Place", noPlaces: "No places yet.",
     placeEnd: "End (default)", placeHint: "Places have no fixed times. When you enter a day you only give the start; the end is the time set here.",
-    done: "Done", removeEntry: "Remove from day",
+    done: "Done", removeEntry: "Remove from day", customNew: "Custom entry", customTitle: "Title", needTitle: "Please enter a title.",
     placeStart: "Start", placeAsk: "Choose start", from: "from", until: "End", save: "Save", back: "Back", needTime: "Please enter a start time.",
     confirmDeletePlace: (n) => `Delete place "${n}"? All days using it will be cleared.`,
   },
@@ -146,6 +155,10 @@ class SchichtplanCard extends HTMLElement {
   _info(value) {
     if (!value) return null;
     if (value === "frei") return { id: "frei", name: this._t.free, color: FREE_COLOR };
+    if (isCustom(value)) {
+      const c = parseCustom(value);
+      return c ? { id: value, name: c.title, color: CUSTOM_COLOR, start: c.start, end: c.end, place: true, custom: true } : null;
+    }
     const [ref, at] = value.split("@");
     if (at) {
       const p = this._placeMap[ref];
@@ -179,15 +192,51 @@ class SchichtplanCard extends HTMLElement {
   }
 
   _merge(list, value) {
-    const id = (v) => v.split("@")[0];
-    const place = value.includes("@");
     let out;
     if (value === "frei") out = ["frei"];
-    else if (place) out = list.filter((v) => v !== "frei" && id(v) !== id(value)).concat(value);
-    else out = [value].concat(list.filter((v) => v.includes("@")));
-    const main = out.filter((v) => !v.includes("@"));
-    const places = out.filter((v) => v.includes("@")).sort((x, y) => x.split("@")[1].localeCompare(y.split("@")[1]));
-    return main.concat(places);
+    else if (isExtra(value)) out = list.filter((v) => v !== "frei" && entryId(v) !== entryId(value)).concat(value);
+    else out = [value].concat(list.filter(isExtra));
+    const main = out.filter((v) => !isExtra(v));
+    const extra = out.filter(isExtra).sort((x, y) => startKey(x).localeCompare(startKey(y)));
+    return main.concat(extra);
+  }
+
+  _removeLocal(date, key) {
+    const left = (this._days[date] || []).filter((v) => entryId(v) !== key);
+    if (left.length) this._days[date] = left;
+    else delete this._days[date];
+  }
+
+  async _callSet(data) {
+    if (this._config && this._config.entry_id) data.entry_id = this._config.entry_id;
+    try {
+      await this._hass.callService(DOMAIN, "set_shift", data);
+    } catch (err) {
+      this._load();
+    }
+  }
+
+  // Eigener Eintrag nur für diesen Tag (Titel, Beginn, Ende); old = bisheriger Wert beim Bearbeiten
+  async _applyCustom(date, title, start, end, old) {
+    const clean = title.split(/\s+/).filter(Boolean).join(" ").slice(0, 30);
+    const value = `~${start}-${end}~${clean}`;
+    const calls = [];
+    if (old) {
+      const c = parseCustom(old);
+      if (c) calls.push({ date, shift: "custom", title: c.title, start: c.start, end: c.end, remove: true });
+      this._removeLocal(date, old);
+    }
+    this._days[date] = this._merge(this._days[date] || [], value);
+    this._render();
+    calls.push({ date, shift: "custom", title: clean, start, end });
+    for (const data of calls) await this._callSet(data);
+  }
+
+  async _removeCustom(date, value) {
+    const c = parseCustom(value);
+    this._removeLocal(date, value);
+    this._render();
+    if (c) await this._callSet({ date, shift: "custom", title: c.title, start: c.start, end: c.end, remove: true });
   }
 
   async _applyShift(date, key, start, remove = false) {
@@ -195,23 +244,15 @@ class SchichtplanCard extends HTMLElement {
     const place = this._placeMap[key];
     const list = this._days[date] || [];
     if (key === "clear") delete this._days[date];
-    else if (remove) {
-      const left = list.filter((v) => v.split("@")[0] !== key);
-      if (left.length) this._days[date] = left;
-      else delete this._days[date];
-    } else this._days[date] = this._merge(list, place ? `${key}@${start}` : key);
+    else if (remove) this._removeLocal(date, key);
+    else this._days[date] = this._merge(list, place ? `${key}@${start}` : key);
     this._render();
     const name = key === "clear" || key === "frei" ? key : (place || this._map[key] || {}).name;
     if (!name) return;
     const data = { date, shift: name };
     if (place && !remove) data.start = start;
     if (remove) data.remove = true;
-    if (this._config && this._config.entry_id) data.entry_id = this._config.entry_id;
-    try {
-      await this._hass.callService(DOMAIN, "set_shift", data);
-    } catch (err) {
-      this._load();
-    }
+    await this._callSet(data);
   }
 
   _openPopup(date) {
@@ -221,27 +262,47 @@ class SchichtplanCard extends HTMLElement {
     const cur = () => {
       const list = this._days[date] || [];
       const places = {};
-      list.filter((v) => v.includes("@")).forEach((v) => { const [i, at] = v.split("@"); places[i] = at; });
-      return { main: list.find((v) => !v.includes("@")) || "", places };
+      list.filter((v) => !isCustom(v) && v.includes("@")).forEach((v) => { const [i, at] = v.split("@"); places[i] = at; });
+      return { main: list.find((v) => !isExtra(v)) || "", places, customs: list.filter(isCustom) };
     };
     const [y, m, d] = date.split("-").map(Number);
     const heading = new Intl.DateTimeFormat(this._locale, { weekday: "long", day: "numeric", month: "long" }).format(
       new Date(y, m - 1, d)
     );
     const listView = () => {
-      const { main, places } = cur();
+      const { main, places, customs } = cur();
       const rows = this._shifts
         .map((s) => this._popupRow("pick", s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), main === s.id))
         .concat(
           this._places.map((p) =>
             this._popupRow("place", p.id, p.name, places[p.id] ? `${t.from} ${places[p.id]}` : t.placeAsk, safeColor(p.color), !!places[p.id])
           ),
+          customs.map((v) => {
+            const c = parseCustom(v);
+            return c ? this._popupRow("customedit", v, c.title, `${c.start}–${c.end}`, CUSTOM_COLOR, true) : "";
+          }),
+          this._popupRow("customnew", "", t.customNew, "", null, false),
           this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, main === "frei"),
           this._popupRow("pick", "clear", t.clear, "", null, false)
         )
         .join("");
-      const done = this._places.length ? `<button class="save" data-act="close" data-done="1">${esc(t.done)}</button>` : "";
+      const done = `<button class="save" data-act="close" data-done="1">${esc(t.done)}</button>`;
       return `<div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>${rows}${done}`;
+    };
+    const customView = (old) => {
+      const c = old ? parseCustom(old) : null;
+      return `<div class="top"><button class="x" data-act="back" aria-label="${esc(t.back)}">‹</button><h3>${esc(t.customNew)}</h3>
+          <button class="x" data-act="close" aria-label="×">×</button></div>
+        <div class="hint">${esc(heading)}</div>
+        <label class="lbl" for="ct">${esc(t.customTitle)}</label>
+        <input id="ct" class="ti tx" type="text" maxlength="30" value="${esc(c ? c.title : "")}">
+        <div class="row2"><div><label class="lbl" for="cs">${esc(t.placeStart)}</label>
+          <input id="cs" class="ti" type="time" value="${esc(c ? c.start : "08:00")}"></div>
+        <div><label class="lbl" for="ce">${esc(t.until)}</label>
+          <input id="ce" class="ti" type="time" value="${esc(c ? c.end : "16:00")}"></div></div>
+        <div class="err" id="err"></div>
+        <button class="save" data-act="csave" data-old="${esc(old || "")}">${esc(t.save)}</button>
+        ${old ? `<button class="del" data-act="cdrop" data-old="${esc(old)}">${esc(t.removeEntry)}</button>` : ""}`;
     };
     const lastStart = (id) => {
       try { return window.localStorage.getItem(`schichtplan_start_${id}`) || ""; } catch (err) { return ""; }
@@ -284,6 +345,8 @@ class SchichtplanCard extends HTMLElement {
         .lbl { display: block; font-size: 13px; color: var(--secondary-text-color, #666); margin-bottom: 4px; }
         .ti { font: inherit; font-size: 22px; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px;
           color: var(--primary-text-color, #000); background: var(--secondary-background-color, #eee); border: 1px solid var(--divider-color, #ccc); }
+        .tx { font-size: 16px; margin-bottom: 10px; }
+        .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
         .err { color: var(--error-color, #d00); font-size: 13px; min-height: 18px; margin-top: 8px; }
         .del { width: 100%; margin-top: 8px; padding: 12px; border-radius: 10px; cursor: pointer; font: inherit;
           background: none; color: var(--error-color, #d00); border: 1px solid var(--divider-color, #ccc); }
@@ -300,7 +363,7 @@ class SchichtplanCard extends HTMLElement {
         if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x") || el.dataset.done) this._closePopup();
       } else if (act === "pick") {
         this._applyShift(date, el.dataset.key);
-        if (el.dataset.key === "clear" || el.dataset.key === "frei" || !this._places.length) this._closePopup();
+        if (el.dataset.key === "clear" || el.dataset.key === "frei") this._closePopup();
         else dialog.innerHTML = listView();
       } else if (act === "drop") {
         this._applyShift(date, el.dataset.key, null, true);
@@ -312,6 +375,21 @@ class SchichtplanCard extends HTMLElement {
           const input = root.querySelector("#st");
           if (input) input.focus();
         }
+      } else if (act === "customnew" || act === "customedit") {
+        dialog.innerHTML = customView(act === "customedit" ? el.dataset.key : "");
+        const input = root.querySelector("#ct");
+        if (input) input.focus();
+      } else if (act === "csave") {
+        const title = root.querySelector("#ct").value.trim();
+        const st = root.querySelector("#cs").value;
+        const en = root.querySelector("#ce").value;
+        if (!title) { root.querySelector("#err").textContent = t.needTitle; return; }
+        if (!st || !en) { root.querySelector("#err").textContent = t.needTime; return; }
+        this._applyCustom(date, title, st.slice(0, 5), en.slice(0, 5), el.dataset.old);
+        dialog.innerHTML = listView();
+      } else if (act === "cdrop") {
+        this._removeCustom(date, el.dataset.old);
+        dialog.innerHTML = listView();
       } else if (act === "back") {
         dialog.innerHTML = listView();
       } else if (act === "save") {

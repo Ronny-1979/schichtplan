@@ -72,6 +72,14 @@
         "remove": {
           "name": "Remove",
           "description": "Only remove this entry from the day instead of adding it."
+        },
+        "title": {
+          "name": "Title",
+          "description": "Title of a custom entry (shift: custom)."
+        },
+        "end": {
+          "name": "End",
+          "description": "End time of a custom entry (shift: custom)."
         }
       }
     }

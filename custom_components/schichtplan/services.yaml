@@ -20,6 +20,16 @@ set_shift:
       example: "18:30"
       selector:
         time:
+    title:
+      required: false
+      example: Arzttermin
+      selector:
+        text:
+    end:
+      required: false
+      example: "18:00"
+      selector:
+        time:
     remove:
       required: false
       default: false

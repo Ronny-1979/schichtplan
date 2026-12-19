@@ -11,7 +11,8 @@ from uuid import uuid4
 OFF = "frei"
 NONE = "none"
 CLEAR = "clear"
-RESERVED = {OFF, NONE, CLEAR}
+CUSTOM = "custom"
+RESERVED = {OFF, NONE, CLEAR, CUSTOM}
 MAX_SHIFTS = 12
 MAX_NAME = 30
 MAX_PLACES = 12
@@ -292,6 +293,16 @@ def _event(
     shifts: dict[str, ShiftInfo], places: dict[str, PlaceInfo], value: str, day: date, tz: tzinfo
 ) -> ShiftEvent | None:
     """Eintrag eines Tages in ein Event wandeln (None bei frei, unbekannt oder gelöscht)."""
+    if is_custom(value):
+        parsed = parse_custom(value)
+        if parsed is None:
+            return None
+        title, start_t, end_t = parsed
+        start = datetime.combine(day, start_t, tzinfo=tz)
+        end = datetime.combine(day, end_t, tzinfo=tz)
+        if end <= start:
+            end += timedelta(days=1)
+        return ShiftEvent(value, title, day, start, end, CUSTOM_COLOR)
     ref, _, at = value.partition("@")
     if at:
         place = places.get(ref)
@@ -322,29 +333,70 @@ def as_list(value) -> list[str]:
     return []
 
 
+CUSTOM_COLOR = "#64748b"
+MAX_TITLE = 30
+
+
+def is_custom(value: str) -> bool:
+    """Manueller Eintrag für einen einzelnen Tag: '~HH:MM-HH:MM~Titel'."""
+    return value.startswith("~")
+
+
+def custom_value(title: str, start: str | time, end: str | time) -> str:
+    """Tageseintrag für einen manuellen Eintrag bauen (Titel wird bereinigt)."""
+    clean = " ".join(str(title).split())[:MAX_TITLE]
+    if not clean:
+        raise ValueError("Titel fehlt")
+    s, e = parse_time(start), parse_time(end)
+    return f"~{s:%H:%M}-{e:%H:%M}~{clean}"
+
+
+def parse_custom(value: str) -> tuple[str, time, time] | None:
+    """(Titel, Beginn, Ende) aus einem manuellen Eintrag, None bei ungültigem Wert."""
+    try:
+        times, title = value[1:].split("~", 1)
+        start, end = times.split("-", 1)
+        if not title.strip():
+            return None
+        return title, parse_time(start), parse_time(end)
+    except ValueError:
+        return None
+
+
+def _is_extra(value: str) -> bool:
+    """Ort oder manueller Eintrag (kommt zusätzlich zur Schicht)."""
+    return is_custom(value) or "@" in value
+
+
+def _start_key(value: str) -> str:
+    if is_custom(value):
+        return value[1:6]
+    return value.partition("@")[2]
+
+
 def entry_id(value: str) -> str:
-    """ID einer Schicht bzw. eines Ortes aus einem Tageseintrag."""
-    return value.partition("@")[0]
+    """ID einer Schicht bzw. eines Ortes aus einem Tageseintrag (bei manuellen: der ganze Wert)."""
+    return value if is_custom(value) else value.partition("@")[0]
 
 
 def _order(values: list[str]) -> list[str]:
-    main = [v for v in values if "@" not in v]
-    places = sorted((v for v in values if "@" in v), key=lambda v: v.partition("@")[2])
-    return main + places
+    main = [v for v in values if not _is_extra(v)]
+    extra = sorted((v for v in values if _is_extra(v)), key=_start_key)
+    return main + extra
 
 
 def merge_entry(current: list[str], new: str) -> list[str]:
     """Eintrag zu einem Tag hinzufügen.
 
-    Schicht/frei ersetzt die bisherige Schicht (Orte bleiben, außer bei frei).
-    Ein Ort ersetzt denselben Ort und löst 'frei' ab.
+    Schicht/frei ersetzt die bisherige Schicht (Orte und manuelle Einträge bleiben, außer bei frei).
+    Ein Ort ersetzt denselben Ort, ein manueller Eintrag steht zusätzlich. Beide lösen 'frei' ab.
     """
     if new == OFF:
         return [OFF]
-    if "@" in new:
+    if _is_extra(new):
         kept = [v for v in current if v != OFF and entry_id(v) != entry_id(new)]
         return _order(kept + [new])
-    kept = [v for v in current if "@" in v]
+    kept = [v for v in current if _is_extra(v)]
     return _order([new] + kept)
 
 
