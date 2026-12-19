@@ -370,9 +370,7 @@ class SchichtplanCard extends HTMLElement {
       .day.has { color: #fff; }
       .day small { font-size: 10px; line-height: 11px; font-weight: 600; min-height: 0; }
       .day.today { box-shadow: 0 0 0 2px var(--primary-color); }
-      .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; margin: 0 6px 6px 0; border-radius: 12px;
-        background: rgba(127, 127, 127, 0.14); color: var(--primary-text-color); }
-      .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+      .chip { display: inline-block; padding: 4px 12px; margin: 0 6px 6px 0; border-radius: 14px; color: #fff; font-weight: 600; }
       .blank { visibility: hidden; }
       .sum { font-size: 12px; color: var(--secondary-text-color); margin-top: 10px; }
       .err { color: var(--error-color); font-size: 13px; }
@@ -415,7 +413,7 @@ class SchichtplanCard extends HTMLElement {
     const summary = this._shifts
       .concat(this._places)
       .filter((s) => counts[s.id] > 0)
-      .map((s) => `<span class="chip"><i style="background:${safeColor(s.color)}"></i>${counts[s.id]} ${esc(s.name)}</span>`)
+      .map((s) => `<span class="chip" style="background: color-mix(in srgb, ${safeColor(s.color)} 88%, transparent)">${counts[s.id]} ${esc(s.name)}</span>`)
       .join("");
 
     this.shadowRoot.innerHTML = `<style>${styles}</style>
