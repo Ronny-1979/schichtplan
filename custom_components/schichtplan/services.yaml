@@ -12,18 +12,9 @@ set_shift:
         date:
     shift:
       required: true
-      example: frueh
+      example: "Früh"
       selector:
-        select:
-          translation_key: shift
-          options:
-            - frueh
-            - mittel
-            - spaet
-            - we1
-            - we2
-            - frei
-            - clear
+        text:
     entry_id:
       required: false
       selector:

@@ -25,13 +25,13 @@ def _to_event(event: ShiftEvent) -> CalendarEvent:
         start=event.start,
         end=event.end,
         summary=event.name,
-        description=f"Schicht: {event.key}",
+        description=f"Schicht: {event.name}",
         uid=f"{event.key}-{event.day.isoformat()}",
     )
 
 
 class ShiftCalendar(CalendarEntity):
-    """Kalender, der Früh/Mittel/Spät-Schichten als Termine liefert."""
+    """Kalender, der die Schichten eines Plans als Termine liefert."""
 
     _attr_has_entity_name = True
     _attr_name = None

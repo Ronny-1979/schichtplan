@@ -1,4 +1,4 @@
-"""Schichtplan – Schichtkalender mit Früh/Mittel/Spät für Home Assistant."""
+"""Schichtplan – Schichtkalender mit frei definierbaren Schichten für Home Assistant."""
 
 from __future__ import annotations
 
@@ -19,8 +19,16 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from .const import CARD_FILE, CLEAR, DOMAIN, SERVICE_SET_SHIFT, STATIC_URL
-from .shifts import VALID_SHIFTS, all_shifts, month_days
+from .const import CARD_FILE, DOMAIN, SERVICE_SET_SHIFT, STATIC_URL
+from .shifts import (
+    CLEAR,
+    OFF,
+    find_shift,
+    get_shifts,
+    migrate_options,
+    month_days,
+    normalize_shifts,
+)
 from .store import ShiftPlan
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,8 +43,18 @@ SET_SHIFT_SCHEMA = vol.Schema(
     {
         vol.Required("date"): cv.date,
         vol.Optional("end_date"): cv.date,
-        vol.Required("shift"): vol.In([*VALID_SHIFTS, CLEAR]),
+        vol.Required("shift"): cv.string,
         vol.Optional("entry_id"): cv.string,
+    }
+)
+
+SHIFT_ITEM = vol.Schema(
+    {
+        vol.Optional("id"): str,
+        vol.Required("name"): str,
+        vol.Required("start"): str,
+        vol.Required("end"): str,
+        vol.Optional("color"): str,
     }
 )
 
@@ -73,10 +91,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(f"{STATIC_URL}/{CARD_FILE}", str(card), False)]
     )
-    add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={await hass.async_add_executor_job(_version)}")
+    version = await hass.async_add_executor_job(_version)
+    add_extra_js_url(hass, f"{STATIC_URL}/{CARD_FILE}?v={version}")
 
-    websocket_api.async_register_command(hass, ws_get_month)
     websocket_api.async_register_command(hass, ws_list_entries)
+    websocket_api.async_register_command(hass, ws_get_month)
+    websocket_api.async_register_command(hass, ws_get_shifts)
+    websocket_api.async_register_command(hass, ws_set_shifts)
 
     async def handle_set_shift(call: ServiceCall) -> None:
         entry = _resolve_entry(hass, call.data.get("entry_id"))
@@ -87,15 +108,35 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError("end_date liegt vor date")
         if (end - start).days >= MAX_RANGE_DAYS:
             raise ServiceValidationError(f"Maximal {MAX_RANGE_DAYS} Tage pro Aufruf")
-        shift = None if call.data["shift"] == CLEAR else call.data["shift"]
+        ref = call.data["shift"].strip()
+        if ref.casefold() == CLEAR:
+            value = None
+        elif ref.casefold() == OFF:
+            value = OFF
+        else:
+            info = find_shift(entry.options, ref)
+            if info is None:
+                names = ", ".join(s.name for s in get_shifts(entry.options))
+                raise ServiceValidationError(
+                    f"Schicht '{ref}' gibt es nicht. Verfügbar: {names}, {OFF}, {CLEAR}"
+                )
+            value = info.id
         day = start
         while day <= end:
-            plan.set_day(day, shift)
+            plan.set_day(day, value)
             day += timedelta(days=1)
         plan.commit()
 
     hass.services.async_register(DOMAIN, SERVICE_SET_SHIFT, handle_set_shift, SET_SHIFT_SCHEMA)
     return True
+
+
+def _entry_or_error(hass: HomeAssistant, connection, msg: dict):
+    try:
+        return _resolve_entry(hass, msg.get("entry_id"))
+    except ServiceValidationError as err:
+        connection.send_error(msg["id"], "not_found", str(err))
+        return None
 
 
 @websocket_api.websocket_command({vol.Required("type"): "schichtplan/list_entries"})
@@ -118,45 +159,85 @@ def ws_list_entries(hass: HomeAssistant, connection, msg: dict) -> None:
         vol.Optional("entry_id"): str,
     }
 )
-@websocket_api.async_response
-async def ws_get_month(hass: HomeAssistant, connection, msg: dict) -> None:
-    """Monatsdaten und Schichtkonfiguration für die Lovelace-Karte."""
-    try:
-        entry = _resolve_entry(hass, msg.get("entry_id"))
-    except ServiceValidationError as err:
-        connection.send_error(msg["id"], "not_found", str(err))
+@callback
+def ws_get_month(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Monatsdaten und Schichtliste für die Lovelace-Karte."""
+    entry = _entry_or_error(hass, connection, msg)
+    if entry is None:
         return
     plan: ShiftPlan = entry.runtime_data
-    shifts = {
-        key: {
-            "name": info.name,
-            "start": info.start.strftime("%H:%M"),
-            "end": info.end.strftime("%H:%M"),
-        }
-        for key, info in all_shifts(entry.options).items()
-    }
     connection.send_result(
         msg["id"],
         {
             "entry_id": entry.entry_id,
             "title": entry.title,
             "days": month_days(plan.days, msg["year"], msg["month"]),
-            "shifts": shifts,
+            "shifts": [s.as_dict() for s in get_shifts(entry.options)],
         },
     )
 
 
+@websocket_api.websocket_command(
+    {vol.Required("type"): "schichtplan/get_shifts", vol.Optional("entry_id"): str}
+)
+@callback
+def ws_get_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Schichten eines Plans (für den Karten-Editor)."""
+    entry = _entry_or_error(hass, connection, msg)
+    if entry is None:
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "entry_id": entry.entry_id,
+            "title": entry.title,
+            "shifts": [s.as_dict() for s in get_shifts(entry.options)],
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "schichtplan/set_shifts",
+        vol.Optional("entry_id"): str,
+        vol.Required("shifts"): [SHIFT_ITEM],
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_set_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
+    """Schichten eines Plans speichern (nur Administratoren)."""
+    entry = _entry_or_error(hass, connection, msg)
+    if entry is None:
+        return
+    try:
+        shifts = normalize_shifts(msg["shifts"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_format", str(err))
+        return
+    plan: ShiftPlan = entry.runtime_data
+    old_ids = {s.id for s in get_shifts(entry.options)}
+    removed = old_ids - {s["id"] for s in shifts}
+    if removed:
+        plan.purge(removed)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "shifts": shifts})
+    connection.send_result(msg["id"], {"entry_id": entry.entry_id, "shifts": shifts})
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ShiftConfigEntry) -> bool:
+    if not isinstance(entry.options.get("shifts"), list):
+        hass.config_entries.async_update_entry(entry, options=migrate_options(entry.options))
     plan = ShiftPlan(hass, entry.entry_id)
     await plan.async_load()
     entry.runtime_data = plan
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(_async_reload))
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
 
-async def _async_reload(hass: HomeAssistant, entry: ShiftConfigEntry) -> None:
-    await hass.config_entries.async_reload(entry.entry_id)
+async def _async_options_updated(hass: HomeAssistant, entry: ShiftConfigEntry) -> None:
+    """Optionen geändert: kein Neuladen nötig, Entitäten und Karten nur benachrichtigen."""
+    entry.runtime_data.commit()
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ShiftConfigEntry) -> bool:

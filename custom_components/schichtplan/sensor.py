@@ -14,10 +14,8 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import OFF, SHIFT_KEYS, VALID_SHIFTS, event_for_day, shift_info
+from .shifts import NONE, OFF, event_for_day, get_shifts, shift_map
 from .store import ShiftPlan
-
-NONE_STATE = "none"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
@@ -27,12 +25,11 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 
 
 class ShiftDaySensor(SensorEntity):
-    """Zustand: frueh | mittel | spaet | frei | none (Schlüssel bleiben sprachunabhängig)."""
+    """Zustand: Name der Schicht, 'frei' oder 'none' (nicht geplant)."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = [*VALID_SHIFTS, NONE_STATE]
 
     def __init__(self, entry, key: str, offset: int) -> None:
         self._entry = entry
@@ -67,21 +64,28 @@ class ShiftDaySensor(SensorEntity):
         return dt_util.now().date() + timedelta(days=self._offset)
 
     @property
+    def options(self) -> list[str]:
+        return [s.name for s in get_shifts(self._entry.options)] + [OFF, NONE]
+
+    @property
     def native_value(self) -> str:
-        return self._plan.days.get(self._day.isoformat(), NONE_STATE)
+        value = self._plan.days.get(self._day.isoformat())
+        if value == OFF:
+            return OFF
+        info = shift_map(self._entry.options).get(value or "")
+        return info.name if info else NONE
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        key = self.native_value
         attrs: dict[str, Any] = {"date": self._day.isoformat()}
-        if key in SHIFT_KEYS:
-            info = shift_info(self._entry.options, key)
+        value = self._plan.days.get(self._day.isoformat())
+        info = shift_map(self._entry.options).get(value or "")
+        if info:
             event = event_for_day(
                 self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
             )
-            attrs["shift_name"] = info.name
+            attrs["shift_id"] = info.id
+            attrs["color"] = info.color
             attrs["start"] = event.start.isoformat() if event else None
             attrs["end"] = event.end.isoformat() if event else None
-        elif key == OFF:
-            attrs["shift_name"] = None
         return attrs

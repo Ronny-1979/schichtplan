@@ -1,23 +1,34 @@
-/* Schichtplan-Karte: Monatskalender, Tag antippen = Schicht setzen. */
+/* Schichtplan-Karte: Monatskalender, Tag antippen = Schicht im Popup wählen.
+   Der visuelle Editor verwaltet die Schichten (Name, Zeiten, Farbe) des gewählten Plans. */
 const DOMAIN = "schichtplan";
 const EVENT = "schichtplan_updated";
-const DEFAULT_COLORS = {
-  frueh: "#f59e0b",
-  mittel: "#14b8a6",
-  spaet: "#8b5cf6",
-  we1: "#ec4899",
-  we2: "#3b82f6",
-  frei: "#94a3b8",
-};
+const FREE_COLOR = "#94a3b8";
+const PALETTE = ["#f59e0b", "#14b8a6", "#8b5cf6", "#ec4899", "#3b82f6", "#22c55e", "#ef4444", "#06b6d4", "#a855f7", "#eab308", "#f97316", "#64748b"];
 const TEXTS = {
-  de: { today: "Heute", free: "Frei", allDay: "ganztägig", clear: "Leeren", error: "Schichtplan nicht erreichbar", month: "Monat" },
-  en: { today: "Today", free: "Off", allDay: "all day", clear: "Clear", error: "Shift plan not reachable", month: "Month" },
+  de: {
+    today: "Heute", free: "Frei", allDay: "ganztägig", clear: "Leeren", error: "Schichtplan nicht erreichbar",
+    shifts: "Schichten", add: "Schicht hinzufügen", name: "Name", start: "Beginn", end: "Ende", del: "Löschen",
+    pickPlan: "Bitte oben zuerst einen Schichtplan auswählen.", none: "Noch keine Schichten angelegt.",
+    plan: "Schichtplan (Person)", title: "Titel (optional)", newShift: "Schicht",
+    confirmDelete: (n) => `Schicht "${n}" löschen? Alle Tage mit dieser Schicht werden geleert.`,
+    nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
+  },
+  en: {
+    today: "Today", free: "Off", allDay: "all day", clear: "Clear", error: "Shift plan not reachable",
+    shifts: "Shifts", add: "Add shift", name: "Name", start: "Start", end: "End", del: "Delete",
+    pickPlan: "Please choose a shift plan above first.", none: "No shifts yet.",
+    plan: "Shift plan (person)", title: "Title (optional)", newShift: "Shift",
+    confirmDelete: (n) => `Delete shift "${n}"? All days using it will be cleared.`,
+    nightHint: "A shift ending before its start runs past midnight.",
+  },
 };
+const textsFor = (hass) => (((hass && hass.language) || "de").startsWith("de") ? TEXTS.de : TEXTS.en);
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const pad = (n) => String(n).padStart(2, "0");
 const iso = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
+const safeColor = (c) => (/^#[0-9a-fA-F]{6}$/.test(c || "") ? c : FREE_COLOR);
 
 class SchichtplanCard extends HTMLElement {
   constructor() {
@@ -26,12 +37,13 @@ class SchichtplanCard extends HTMLElement {
     const now = new Date();
     this._y = now.getFullYear();
     this._m = now.getMonth();
-    this._overlay = null;
-    this._onKey = (e) => { if (e.key === "Escape") this._closePopup(); };
     this._days = {};
     this._shifts = null;
+    this._map = {};
     this._error = null;
     this._unsub = null;
+    this._overlay = null;
+    this._onKey = (e) => { if (e.key === "Escape") this._closePopup(); };
     this.shadowRoot.addEventListener("click", (ev) => this._onClick(ev));
   }
 
@@ -85,16 +97,11 @@ class SchichtplanCard extends HTMLElement {
   }
 
   get _t() {
-    const lang = (this._hass && this._hass.language) || "de";
-    return lang.startsWith("de") ? TEXTS.de : TEXTS.en;
+    return textsFor(this._hass);
   }
 
   get _locale() {
     return (this._hass && this._hass.language) || "de";
-  }
-
-  _color(key) {
-    return ((this._config && this._config.colors) || {})[key] || DEFAULT_COLORS[key];
   }
 
   _subscribe() {
@@ -109,24 +116,25 @@ class SchichtplanCard extends HTMLElement {
       if (this._config && this._config.entry_id) msg.entry_id = this._config.entry_id;
       const res = await this._hass.callWS(msg);
       this._days = res.days || {};
-      this._shifts = res.shifts;
-      this._entryId = res.entry_id;
+      this._shifts = res.shifts || [];
+      this._map = Object.fromEntries(this._shifts.map((s) => [s.id, s]));
       this._title = res.title;
       this._error = null;
     } catch (err) {
+      this._shifts = null;
       this._error = (err && err.message) || this._t.error;
     }
     this._render();
   }
 
-  _shiftLabel(key) {
-    return key === "frei" ? this._t.free : this._shifts[key].name;
+  _info(key) {
+    if (key === "frei") return { id: "frei", name: this._t.free, color: FREE_COLOR };
+    return this._map[key] || null;
   }
 
-  _short(key) {
-    const name = this._shiftLabel(key);
-    const words = name.split(/[\s-]+/).filter(Boolean);
-    return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join("").slice(0, 3) : name.slice(0, 3);
+  _short(info) {
+    const words = info.name.split(/[\s-]+/).filter(Boolean);
+    return words.length > 1 ? words.map((w) => w[0].toUpperCase()).join("").slice(0, 3) : info.name.slice(0, 3);
   }
 
   _onClick(ev) {
@@ -153,7 +161,8 @@ class SchichtplanCard extends HTMLElement {
     if (shift === "clear") delete this._days[date];
     else this._days[date] = shift;
     this._render();
-    const data = { date, shift };
+    const data = { date, shift: shift === "clear" || shift === "frei" ? shift : (this._map[shift] || {}).name };
+    if (!data.shift) return;
     if (this._config && this._config.entry_id) data.entry_id = this._config.entry_id;
     try {
       await this._hass.callService(DOMAIN, "set_shift", data);
@@ -171,13 +180,10 @@ class SchichtplanCard extends HTMLElement {
     const heading = new Intl.DateTimeFormat(this._locale, { weekday: "long", day: "numeric", month: "long" }).format(
       new Date(y, m - 1, d)
     );
-    const rows = ["frueh", "mittel", "spaet", "we1", "we2"]
-      .map((k) => {
-        const sh = this._shifts[k];
-        return this._popupRow(k, sh.name, `${sh.start}–${sh.end}`, this._color(k), current === k);
-      })
+    const rows = this._shifts
+      .map((s) => this._popupRow(s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), current === s.id))
       .concat(
-        this._popupRow("frei", t.free, t.allDay, this._color("frei"), current === "frei"),
+        this._popupRow("frei", t.free, t.allDay, FREE_COLOR, current === "frei"),
         this._popupRow("clear", t.clear, "", null, false)
       )
       .join("");
@@ -228,7 +234,7 @@ class SchichtplanCard extends HTMLElement {
     const dot = color
       ? `<span class="dot" style="background:${color}"></span>`
       : `<span class="dot" style="border:1px solid var(--divider-color, #ccc)"></span>`;
-    return `<button class="opt ${on ? "on" : ""}" data-act="pick" data-key="${key}">
+    return `<button class="opt ${on ? "on" : ""}" data-act="pick" data-key="${esc(key)}">
       ${dot}<span class="name">${esc(name)}</span><span class="time">${esc(time)}</span>
       <span class="check">${on ? "✓" : ""}</span></button>`;
   }
@@ -265,12 +271,9 @@ class SchichtplanCard extends HTMLElement {
       .sum { font-size: 12px; color: var(--secondary-text-color); margin-top: 10px; }
       .err { color: var(--error-color); font-size: 13px; }
     `;
-    if (this._error && !this._shifts) {
-      this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card><div class="err">${esc(this._error)}</div></ha-card>`;
-      return;
-    }
     if (!this._shifts) {
-      this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card></ha-card>`;
+      const body = this._error ? `<div class="err">${esc(this._error)}</div>` : "";
+      this.shadowRoot.innerHTML = `<style>${styles}</style><ha-card>${body}</ha-card>`;
       return;
     }
 
@@ -281,23 +284,26 @@ class SchichtplanCard extends HTMLElement {
       .map((i) => `<span>${esc(new Intl.DateTimeFormat(this._locale, { weekday: "short" }).format(new Date(2024, 0, 1 + i)))}</span>`)
       .join("");
 
-    const keys = ["frueh", "mittel", "spaet", "we1", "we2"];
     const first = (new Date(this._y, this._m, 1).getDay() + 6) % 7;
     const count = new Date(this._y, this._m + 1, 0).getDate();
     const now = new Date();
     const todayIso = iso(now.getFullYear(), now.getMonth(), now.getDate());
-    const counts = { frueh: 0, mittel: 0, spaet: 0, we1: 0, we2: 0, frei: 0 };
+    const counts = {};
     let cells = '<span class="blank"></span>'.repeat(first);
     for (let d = 1; d <= count; d++) {
       const date = iso(this._y, this._m, d);
-      const key = this._days[date];
-      if (key in counts) counts[key] += 1;
-      const bg = key ? `style="background: color-mix(in srgb, ${this._color(key)} 30%, transparent)"` : "";
-      const label = key ? esc(this._short(key)) : "";
+      const info = this._info(this._days[date]);
+      if (info) counts[info.id] = (counts[info.id] || 0) + 1;
+      const color = info ? safeColor(info.color) : null;
+      const bg = color ? `style="background: color-mix(in srgb, ${color} 30%, transparent)"` : "";
+      const label = info ? esc(this._short(info)) : "";
       cells += `<button class="day ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span><small>${label}</small></button>`;
     }
-    const summary = keys.filter((k) => counts[k] > 0).map((k) => `${counts[k]} ${esc(this._shifts[k].name)}`).join(", ");
+    const summary = this._shifts
+      .filter((s) => counts[s.id] > 0)
+      .map((s) => `${counts[s.id]} ${esc(s.name)}`)
+      .join(", ");
 
     this.shadowRoot.innerHTML = `<style>${styles}</style>
       <ha-card>
@@ -317,9 +323,22 @@ class SchichtplanCard extends HTMLElement {
 }
 
 class SchichtplanCardEditor extends HTMLElement {
+  constructor() {
+    super();
+    this._entries = null;
+    this._shifts = null;
+    this._shiftsFor = null;
+    this._timer = null;
+    this._error = "";
+  }
+
+  get _t() {
+    return textsFor(this._hass);
+  }
+
   setConfig(config) {
     this._config = { ...config };
-    this._render();
+    if (this._entries) this._sync();
   }
 
   set hass(hass) {
@@ -329,6 +348,14 @@ class SchichtplanCardEditor extends HTMLElement {
     else if (this._form) this._form.hass = hass;
   }
 
+  disconnectedCallback() {
+    if (this._timer) {
+      clearTimeout(this._timer);
+      this._timer = null;
+      this._save();
+    }
+  }
+
   async _loadEntries() {
     try {
       const res = await this._hass.callWS({ type: `${DOMAIN}/list_entries` });
@@ -336,38 +363,64 @@ class SchichtplanCardEditor extends HTMLElement {
     } catch (err) {
       this._entries = [];
     }
-    this._render();
+    this._sync();
   }
 
   _resolvedEntry() {
     const v = this._config && this._config.entry_id;
-    if (!v) return "";
-    const hit = this._entries.find((e) => e.entry_id === v || e.title === v);
-    return hit ? hit.entry_id : v;
+    if (v) {
+      const hit = this._entries.find((e) => e.entry_id === v || e.title === v);
+      return hit ? hit.entry_id : "";
+    }
+    return this._entries.length === 1 ? this._entries[0].entry_id : "";
   }
 
-  _render() {
+  _sync() {
     if (!this._hass || !this._entries || !this._config) return;
-    const de = ((this._hass.language || "de")).startsWith("de");
-    if (!this._form) {
+    this._renderForm();
+    const id = this._resolvedEntry();
+    if (id !== this._shiftsFor) {
+      this._shiftsFor = id;
+      this._shifts = null;
+      this._error = "";
+      if (id) this._loadShifts(id);
+    }
+    this._renderShifts();
+  }
+
+  async _loadShifts(id) {
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/get_shifts`, entry_id: id });
+      if (this._shiftsFor !== id) return;
+      this._shifts = res.shifts || [];
+    } catch (err) {
+      this._shifts = [];
+      this._error = (err && err.message) || "";
+    }
+    this._renderShifts();
+  }
+
+  _renderForm() {
+    const t = this._t;
+    if (!this._root) {
+      this._root = document.createElement("div");
       this._form = document.createElement("ha-form");
       this._form.addEventListener("value-changed", (ev) => this._changed(ev));
-      this.appendChild(this._form);
+      this._list = document.createElement("div");
+      this._root.append(this._form, this._list);
+      this.appendChild(this._root);
     }
     this._form.hass = this._hass;
     this._form.data = { entry_id: this._resolvedEntry(), title: this._config.title || "" };
     this._form.schema = [
       {
         name: "entry_id",
-        label: de ? "Schichtplan (Person)" : "Shift plan (person)",
+        label: t.plan,
         selector: {
-          select: {
-            mode: "dropdown",
-            options: this._entries.map((e) => ({ value: e.entry_id, label: e.title })),
-          },
+          select: { mode: "dropdown", options: this._entries.map((e) => ({ value: e.entry_id, label: e.title })) },
         },
       },
-      { name: "title", label: de ? "Titel (optional)" : "Title (optional)", selector: { text: {} } },
+      { name: "title", label: t.title, selector: { text: {} } },
     ];
     this._form.computeLabel = (schema) => schema.label;
   }
@@ -382,13 +435,170 @@ class SchichtplanCardEditor extends HTMLElement {
     else delete config.title;
     this._config = config;
     this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+    this._sync();
+  }
+
+  _renderShifts() {
+    if (!this._list) return;
+    const t = this._t;
+    const list = this._list;
+    list.textContent = "";
+    const style = document.createElement("style");
+    style.textContent = `
+      .sp-head { font-weight: 500; font-size: 16px; margin: 20px 0 8px; }
+      .sp-hint, .sp-empty { font-size: 12px; color: var(--secondary-text-color); margin: 4px 0 12px; }
+      .sp-row { border: 1px solid var(--divider-color); border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+      .sp-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .sp-line + .sp-line { margin-top: 8px; }
+      .sp-row input { font: inherit; color: var(--primary-text-color); background: var(--secondary-background-color);
+        border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; box-sizing: border-box; min-width: 0; }
+      .sp-row input[type=color] { width: 40px; height: 36px; padding: 2px; flex: none; cursor: pointer; }
+      .sp-name { flex: 1; }
+      .sp-time { width: 110px; }
+      .sp-lbl { font-size: 12px; color: var(--secondary-text-color); }
+      .sp-del, .sp-add { font: inherit; cursor: pointer; color: var(--primary-text-color); background: none;
+        border: 1px solid var(--divider-color); border-radius: 8px; padding: 6px 10px; }
+      .sp-del:hover, .sp-add:hover { background: var(--secondary-background-color); }
+      .sp-add { width: 100%; padding: 10px; color: var(--primary-color); border-style: dashed; }
+      .sp-err { color: var(--error-color); font-size: 13px; margin: 8px 0; }
+    `;
+    list.appendChild(style);
+    const head = document.createElement("div");
+    head.className = "sp-head";
+    head.textContent = t.shifts;
+    list.appendChild(head);
+
+    if (!this._shiftsFor) {
+      const hint = document.createElement("div");
+      hint.className = "sp-empty";
+      hint.textContent = t.pickPlan;
+      list.appendChild(hint);
+      return;
+    }
+    if (this._shifts === null) return;
+
+    this._shifts.forEach((s, i) => list.appendChild(this._row(s, i)));
+    if (!this._shifts.length) {
+      const e = document.createElement("div");
+      e.className = "sp-empty";
+      e.textContent = t.none;
+      list.appendChild(e);
+    }
+    if (this._error) {
+      const err = document.createElement("div");
+      err.className = "sp-err";
+      err.textContent = this._error;
+      list.appendChild(err);
+    }
+    const add = document.createElement("button");
+    add.className = "sp-add";
+    add.textContent = `+ ${t.add}`;
+    add.addEventListener("click", () => this._addShift());
+    list.appendChild(add);
+    const hint = document.createElement("div");
+    hint.className = "sp-hint";
+    hint.textContent = t.nightHint;
+    list.appendChild(hint);
+  }
+
+  _row(shift, index) {
+    const t = this._t;
+    const row = document.createElement("div");
+    row.className = "sp-row";
+    const input = (type, value, cls, field, label) => {
+      const el = document.createElement("input");
+      el.type = type;
+      el.value = value;
+      if (cls) el.className = cls;
+      if (label) el.setAttribute("aria-label", label);
+      el.addEventListener(type === "text" ? "input" : "change", () => {
+        shift[field] = el.value;
+        this._schedule();
+      });
+      return el;
+    };
+    const line1 = document.createElement("div");
+    line1.className = "sp-line";
+    const color = input("color", safeColor(shift.color), "", "color", t.name);
+    const name = input("text", shift.name, "sp-name", "name", t.name);
+    name.maxLength = 30;
+    const del = document.createElement("button");
+    del.className = "sp-del";
+    del.setAttribute("aria-label", t.del);
+    del.innerHTML = '<ha-icon icon="mdi:delete-outline"></ha-icon>';
+    del.addEventListener("click", () => this._deleteShift(index));
+    line1.append(color, name, del);
+
+    const line2 = document.createElement("div");
+    line2.className = "sp-line";
+    const l1 = document.createElement("span");
+    l1.className = "sp-lbl";
+    l1.textContent = t.start;
+    const l2 = document.createElement("span");
+    l2.className = "sp-lbl";
+    l2.textContent = t.end;
+    line2.append(l1, input("time", shift.start, "sp-time", "start", t.start), l2, input("time", shift.end, "sp-time", "end", t.end));
+    row.append(line1, line2);
+    return row;
+  }
+
+  _schedule() {
+    if (this._timer) clearTimeout(this._timer);
+    this._timer = setTimeout(() => {
+      this._timer = null;
+      this._save();
+    }, 700);
+  }
+
+  async _save() {
+    const id = this._shiftsFor;
+    if (!id || !this._shifts) return;
+    const payload = this._shifts.map((s) => {
+      const item = { name: s.name, start: s.start, end: s.end, color: safeColor(s.color) };
+      if (s.id) item.id = s.id;
+      return item;
+    });
+    try {
+      const res = await this._hass.callWS({ type: `${DOMAIN}/set_shifts`, entry_id: id, shifts: payload });
+      if (this._shiftsFor === id && res.shifts.length === this._shifts.length) {
+        res.shifts.forEach((s, i) => { this._shifts[i].id = s.id; });
+      }
+      if (this._error) {
+        this._error = "";
+        this._renderShifts();
+      }
+    } catch (err) {
+      this._error = (err && err.message) || "";
+      this._renderShifts();
+    }
+  }
+
+  async _addShift() {
+    if (!this._shifts) return;
+    const t = this._t;
+    let n = this._shifts.length + 1;
+    const names = new Set(this._shifts.map((s) => s.name.toLowerCase()));
+    while (names.has(`${t.newShift} ${n}`.toLowerCase())) n += 1;
+    this._shifts.push({ name: `${t.newShift} ${n}`, start: "08:00", end: "16:00", color: PALETTE[this._shifts.length % PALETTE.length] });
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    this._renderShifts();
+    await this._save();
+  }
+
+  async _deleteShift(index) {
+    const s = this._shifts[index];
+    if (!s) return;
+    if (!window.confirm(this._t.confirmDelete(s.name))) return;
+    this._shifts.splice(index, 1);
+    if (this._timer) { clearTimeout(this._timer); this._timer = null; }
+    this._renderShifts();
+    await this._save();
   }
 }
 
 if (!customElements.get("schichtplan-card-editor")) {
   customElements.define("schichtplan-card-editor", SchichtplanCardEditor);
 }
-
 if (!customElements.get("schichtplan-card")) {
   customElements.define("schichtplan-card", SchichtplanCard);
 }
@@ -396,5 +606,5 @@ window.customCards = window.customCards || [];
 window.customCards.push({
   type: "schichtplan-card",
   name: "Schichtplan",
-  description: "Monatskalender: Tag antippen und Früh-, Mittel- oder Spätschicht setzen.",
+  description: "Monatskalender: Tag antippen und eine Schicht auswählen. Schichten legst du im Editor an.",
 });

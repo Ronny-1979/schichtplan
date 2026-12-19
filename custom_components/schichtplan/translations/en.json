@@ -3,59 +3,14 @@
     "step": {
       "user": {
         "title": "Set up shift plan",
-        "description": "Name of the plan and the times of the three shifts. A shift ending before its start runs past midnight.",
+        "description": "Name of the plan, for example the person. You add the shifts (name, times, colour) afterwards in the card editor on the dashboard.",
         "data": {
-          "name": "Name",
-          "frueh_name": "Early shift: name",
-          "frueh_start": "Early shift: start",
-          "frueh_end": "Early shift: end",
-          "mittel_name": "Middle shift: name",
-          "mittel_start": "Middle shift: start",
-          "mittel_end": "Middle shift: end",
-          "spaet_name": "Late shift: name",
-          "spaet_start": "Late shift: start",
-          "spaet_end": "Late shift: end",
-          "we1_name": "Weekend 1: name",
-          "we1_start": "Weekend 1: start",
-          "we1_end": "Weekend 1: end",
-          "we2_name": "Weekend 2: name",
-          "we2_start": "Weekend 2: start",
-          "we2_end": "Weekend 2: end"
+          "name": "Name"
         }
       }
     },
     "error": {
-      "name_empty": "Name must not be empty",
-      "same_time": "Start and end must differ"
-    }
-  },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Shift times",
-        "description": "Changes also apply to days that are already planned.",
-        "data": {
-          "frueh_name": "Early shift: name",
-          "frueh_start": "Early shift: start",
-          "frueh_end": "Early shift: end",
-          "mittel_name": "Middle shift: name",
-          "mittel_start": "Middle shift: start",
-          "mittel_end": "Middle shift: end",
-          "spaet_name": "Late shift: name",
-          "spaet_start": "Late shift: start",
-          "spaet_end": "Late shift: end",
-          "we1_name": "Weekend 1: name",
-          "we1_start": "Weekend 1: start",
-          "we1_end": "Weekend 1: end",
-          "we2_name": "Weekend 2: name",
-          "we2_start": "Weekend 2: start",
-          "we2_end": "Weekend 2: end"
-        }
-      }
-    },
-    "error": {
-      "name_empty": "Name must not be empty",
-      "same_time": "Start and end must differ"
+      "name_empty": "Name must not be empty"
     }
   },
   "entity": {
@@ -63,25 +18,15 @@
       "today": {
         "name": "Shift today",
         "state": {
-          "frueh": "Early",
-          "mittel": "Middle",
-          "spaet": "Late",
           "frei": "Off",
-          "none": "Not planned",
-          "we1": "Weekend 1",
-          "we2": "Weekend 2"
+          "none": "Not planned"
         }
       },
       "tomorrow": {
         "name": "Shift tomorrow",
         "state": {
-          "frueh": "Early",
-          "mittel": "Middle",
-          "spaet": "Late",
           "frei": "Off",
-          "none": "Not planned",
-          "we1": "Weekend 1",
-          "we2": "Weekend 2"
+          "none": "Not planned"
         }
       }
     }
@@ -101,25 +46,12 @@
         },
         "shift": {
           "name": "Shift",
-          "description": "Which shift to enter."
+          "description": "Name of the shift, \"frei\" (off) or \"clear\" to remove the entry."
         },
         "entry_id": {
           "name": "Plan",
           "description": "ID or name of the plan, only needed with several plans."
         }
-      }
-    }
-  },
-  "selector": {
-    "shift": {
-      "options": {
-        "frueh": "Early",
-        "mittel": "Middle",
-        "spaet": "Late",
-        "frei": "Off",
-        "clear": "Clear entry",
-        "we1": "Weekend 1",
-        "we2": "Weekend 2"
       }
     }
   }
