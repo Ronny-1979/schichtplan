@@ -162,7 +162,7 @@ class SchichtplanCard extends HTMLElement {
     const [ref, at] = value.split("@");
     if (at) {
       const p = this._placeMap[ref];
-      return p ? { id: p.id, name: p.name, color: p.color, start: at, place: true } : null;
+      return p ? { id: p.id, name: p.name, color: p.color, start: at, end: p.end, place: true } : null;
     }
     return this._map[value] || null;
   }
@@ -446,7 +446,7 @@ class SchichtplanCard extends HTMLElement {
       .day { aspect-ratio: 1 / 0.85; border-radius: 10px; border: 0; background: rgba(127, 127, 127, 0.12); color: var(--secondary-text-color);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 15px; font-weight: 700; }
       .day.has { color: #fff; }
-      .day small { font-size: 10px; line-height: 11px; font-weight: 600; min-height: 0; }
+      .day small { font-size: 9.5px; line-height: 11px; font-weight: 600; min-height: 0; white-space: nowrap; letter-spacing: -0.2px; max-width: 100%; overflow: hidden; }
       .day.today { box-shadow: 0 0 0 2px var(--primary-color); }
       .chip { display: inline-block; padding: 4px 12px; margin: 0 6px 6px 0; border-radius: 14px; color: #fff; font-weight: 600; }
       .blank { visibility: hidden; }
@@ -484,7 +484,7 @@ class SchichtplanCard extends HTMLElement {
         const stops = infos.map((i, n) => `${mix(i.color)} ${cut(n)}% ${n === infos.length - 1 ? 100 : cut(n + 1)}%`);
         bg = `style="background: linear-gradient(180deg, ${stops.join(", ")})"`;
       }
-      const label = infos.map((i) => `<small>${esc(i.place ? i.start : this._short(i))}</small>`).join("") || "<small></small>";
+      const label = infos.map((i) => `<small>${esc(i.start && i.end ? `${i.start}–${i.end}` : i.id === "frei" ? i.name : this._short(i))}</small>`).join("") || "<small></small>";
       cells += `<button class="day ${infos.length ? "has" : ""} ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span>${label}</button>`;
     }
