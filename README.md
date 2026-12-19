@@ -8,7 +8,11 @@ Schichtkalender für Home Assistant. Du tippst im Monatskalender einen Tag an, w
 
 ## Einrichten
 
-1. Repository `Ronny-1979/schichtplan` als Integration hinzufügen und Home Assistant neu starten.
+1. Repository hinzufügen und Home Assistant neu starten:
+
+   [![Repository im Home Assistant öffnen](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Ronny-1979&repository=schichtplan&category=integration)
+
+   Oder von Hand: *Einstellungen → Marketplace → Add from link* mit `https://github.com/Ronny-1979/schichtplan`, Typ *Integration*.
 2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Schichtplan*. Hier legst du den Kalender an, mit dem Namen der Person (zum Beispiel "Ronny"). Für jede weitere Person wiederholst du das.
 3. Dashboard bearbeiten → *Karte hinzufügen* → "Schichtplan". Im visuellen Editor stellst du alles andere ein:
    - **Person:** Welcher Plan angezeigt wird.
