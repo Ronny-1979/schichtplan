@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import NONE, OFF, as_list, current_event, events_for_day, get_places, get_shifts
+from .shifts import OFF, current_event, events_for_day, get_places, get_shifts
 from .store import ShiftPlan
 
 
@@ -25,7 +25,7 @@ async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddE
 
 
 class ShiftDaySensor(SensorEntity):
-    """Zustand: Name der Schicht, 'frei' oder 'none' (nicht geplant)."""
+    """Zustand: Name der Schicht oder 'frei' (auch wenn nichts eingetragen ist)."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -66,7 +66,7 @@ class ShiftDaySensor(SensorEntity):
     @property
     def options(self) -> list[str]:
         opts = self._entry.options
-        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, NONE]
+        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF]
 
     def _events(self):
         return events_for_day(
@@ -76,11 +76,7 @@ class ShiftDaySensor(SensorEntity):
     @property
     def native_value(self) -> str:
         events = self._events()
-        if events:
-            return events[0].name
-        if OFF in as_list(self._plan.days.get(self._day.isoformat())):
-            return OFF
-        return NONE
+        return events[0].name if events else OFF
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -106,7 +102,7 @@ class ShiftDaySensor(SensorEntity):
 
 
 class ShiftNowSensor(ShiftDaySensor):
-    """Zustand: Name der gerade laufenden Schicht bzw. des Ortes, sonst 'none'."""
+    """Zustand: Name der gerade laufenden Schicht bzw. des Ortes, sonst 'frei'."""
 
     def __init__(self, entry) -> None:
         super().__init__(entry, "now", 0)
@@ -128,7 +124,7 @@ class ShiftNowSensor(ShiftDaySensor):
     @property
     def native_value(self) -> str:
         event = self._current()
-        return event.name if event else NONE
+        return event.name if event else OFF
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

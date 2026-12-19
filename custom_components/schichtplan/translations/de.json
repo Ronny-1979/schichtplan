@@ -18,22 +18,19 @@
       "today": {
         "name": "Schicht heute",
         "state": {
-          "frei": "Frei",
-          "none": "Nicht geplant"
+          "frei": "Frei"
         }
       },
       "tomorrow": {
         "name": "Schicht morgen",
         "state": {
-          "frei": "Frei",
-          "none": "Nicht geplant"
+          "frei": "Frei"
         }
       },
       "now": {
         "name": "Schicht aktuell",
         "state": {
-          "frei": "Frei",
-          "none": "Keine Schicht"
+          "frei": "Frei"
         }
       }
     }
