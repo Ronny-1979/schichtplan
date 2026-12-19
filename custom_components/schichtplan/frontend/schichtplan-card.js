@@ -445,7 +445,14 @@ class SchichtplanCard extends HTMLElement {
       .wd, .grid { gap: 5px; }
       .day { aspect-ratio: 1 / 0.85; border-radius: 10px; border: 0; background: rgba(127, 127, 127, 0.12); color: var(--secondary-text-color);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 15px; font-weight: 700; }
+      .day { container-type: inline-size; }
       .day.has { color: #fff; }
+      .cmp { display: none; }
+      @container (max-width: 66px) {
+        .full { display: none; }
+        .cmp { display: inline; }
+        .day small { font-size: 9px; letter-spacing: -0.3px; }
+      }
       .day small { font-size: 9.5px; line-height: 11px; font-weight: 600; min-height: 0; white-space: nowrap; letter-spacing: -0.2px; max-width: 100%; overflow: hidden; }
       .day.today { box-shadow: 0 0 0 2px var(--primary-color); }
       .chip { display: inline-block; padding: 4px 12px; margin: 0 6px 6px 0; border-radius: 14px; color: #fff; font-weight: 600; }
@@ -484,7 +491,14 @@ class SchichtplanCard extends HTMLElement {
         const stops = infos.map((i, n) => `${mix(i.color)} ${cut(n)}% ${n === infos.length - 1 ? 100 : cut(n + 1)}%`);
         bg = `style="background: linear-gradient(180deg, ${stops.join(", ")})"`;
       }
-      const label = infos.map((i) => `<small>${esc(i.start && i.end ? `${i.start}–${i.end}` : i.id === "frei" ? i.name : this._short(i))}</small>`).join("") || "<small></small>";
+      const cmp = (x) => x.replace(/^0/, "").replace(/:00$/, "");
+      const label = infos
+        .map((i) =>
+          i.start && i.end
+            ? `<small><span class="full">${esc(i.start)}–${esc(i.end)}</span><span class="cmp">${esc(cmp(i.start))}–${esc(cmp(i.end))}</span></small>`
+            : `<small>${esc(i.id === "frei" ? i.name : this._short(i))}</small>`
+        )
+        .join("") || "<small></small>";
       cells += `<button class="day ${infos.length ? "has" : ""} ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span>${label}</button>`;
     }
