@@ -35,6 +35,12 @@
       },
       "period": {
         "name": "Schicht aktuell Zeit"
+      },
+      "today_period": {
+        "name": "Schicht heute Zeit"
+      },
+      "tomorrow_period": {
+        "name": "Schicht morgen Zeit"
       }
     }
   },

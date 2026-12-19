@@ -20,7 +20,12 @@ from .store import ShiftPlan
 
 async def async_setup_entry(hass: HomeAssistant, entry, async_add_entities: AddEntitiesCallback) -> None:
     async_add_entities(
-        [ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1), ShiftNowSensor(entry), ShiftPeriodSensor(entry)]
+        [
+            ShiftDaySensor(entry, "today", 0), ShiftDaySensor(entry, "tomorrow", 1), ShiftNowSensor(entry),
+            ShiftPeriodSensor(entry),
+            ShiftDayPeriodSensor(entry, "today_period", 0),
+            ShiftDayPeriodSensor(entry, "tomorrow_period", 1),
+        ]
     )
 
 
@@ -159,3 +164,22 @@ class ShiftPeriodSensor(ShiftNowSensor):
     def native_value(self) -> str:
         event = self._current()
         return f"{event.start:%H:%M}–{event.end:%H:%M}" if event else "–"
+
+
+class ShiftDayPeriodSensor(ShiftDaySensor):
+    """Zeiten des Tages als Text, z. B. '05:30–13:30, 16:00–23:00', sonst '–'."""
+
+    _attr_device_class = None
+
+    @property
+    def options(self):  # kein ENUM
+        return None
+
+    @property
+    def native_value(self) -> str:
+        events = self._events()
+        return ", ".join(f"{e.start:%H:%M}–{e.end:%H:%M}" for e in events) if events else "–"
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"date": self._day.isoformat()}

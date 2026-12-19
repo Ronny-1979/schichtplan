@@ -28,7 +28,7 @@ Pro Person:
 
 - **Kalender** `calendar.<name>`: jede Schicht und jeder Ort als Termin mit echten Zeiten (auch über Mitternacht). Der Trigger "Kalender-Termin beginnt/endet" funktioniert in Automationen.
 - **Sensor "Schicht aktuell":** Name der gerade laufenden Schicht oder des Ortes, sonst `frei`. Attribute: `period` (z. B. "05:30–13:30"), `start`, `end`, `remaining_minutes`, `color`, `place`.
-- **Sensor "Schicht aktuell Zeit":** zeigt den Zeitraum der laufenden Schicht direkt als Zustand, zum Beispiel `16:00–23:00`, sonst `–`.
+- **Zeit-Sensoren** "Schicht aktuell Zeit", "Schicht heute Zeit" und "Schicht morgen Zeit": zeigen die Zeiten direkt als Zustand, zum Beispiel `05:30–13:30` oder bei zwei Einträgen `05:30–13:30, 16:00–23:00`, sonst `–`.
 - **Sensoren "Schicht heute" und "Schicht morgen":** Name der Schicht oder `frei`. Attribute: `start`, `end`, `color`, `place` und `entries` (alle Einträge des Tages).
 
 ## Service

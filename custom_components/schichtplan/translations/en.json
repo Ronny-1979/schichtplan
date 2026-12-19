@@ -35,6 +35,12 @@
       },
       "period": {
         "name": "Shift now time"
+      },
+      "today_period": {
+        "name": "Shift today time"
+      },
+      "tomorrow_period": {
+        "name": "Shift tomorrow time"
       }
     }
   },
