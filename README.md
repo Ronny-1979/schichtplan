@@ -1,31 +1,42 @@
+<p align="center">
+  <img src="docs/banner.png" alt="Schichtplan für Home Assistant" width="100%">
+</p>
+
 # Schichtplan für Home Assistant
 
-Schichtkalender mit Früh-, Mittel- und Spätschicht sowie zwei Wochenend-Schichten (WE Früh, WE Spät). Im Monatskalender tippst du einen Tag an und trägst die Schicht ein. Die Zeiten der drei Schichten stellst du in den Optionen der Integration ein.
+Schichtkalender für Früh-, Mittel- und Spätschicht plus zwei Wochenend-Schichten. Du tippst im Monatskalender einen Tag an, wählst im Popup die Schicht, fertig. Namen und Zeiten der Schichten stellst du in den Optionen der Integration ein. Für jede Person legst du einen eigenen Plan an.
 
-## Was du bekommst
+## Funktionen
 
-- **Karte** `custom:schichtplan-card`: Monatsansicht. Tag antippen, im Popup die Schicht auswählen (oder "Leeren")
-- **Kalender** `calendar.<name>`: jede Schicht als Termin mit echten Zeiten (Schichten über Mitternacht werden unterstützt). Trigger "Kalender-Termin beginnt" funktioniert in Automationen.
-- **Sensoren** `Schicht heute` und `Schicht morgen`: Zustand `frueh`, `mittel`, `spaet`, `we1`, `we2`, `frei` oder `none`. Attribute: `shift_name`, `start`, `end`.
-- **Service** `schichtplan.set_shift`: Tag oder Zeitraum setzen/löschen (für Automationen oder Skripte)
+- **Karte** `custom:schichtplan-card` mit Monatsansicht und Popup zur Schichtauswahl. Der Kartenname und der Plan (die Person) werden im visuellen Editor ausgewählt.
+- **Kalender** `calendar.<name>`: jede Schicht als Termin mit echten Zeiten. Schichten über Mitternacht werden unterstützt. Der Trigger "Kalender-Termin beginnt/endet" funktioniert in Automationen.
+- **Sensoren** "Schicht heute" und "Schicht morgen": Zustand `frueh`, `mittel`, `spaet`, `we1`, `we2`, `frei` oder `none`. Attribute: `shift_name`, `start`, `end`.
+- **Mehrere Personen:** Die Integration kann mehrfach eingerichtet werden (z. B. "Ronny", "Tina"). Jeder Plan hat eigenen Kalender, eigene Sensoren, eigene Zeiten.
+- **Service** `schichtplan.set_shift`: Tag oder Zeitraum setzen oder löschen.
 
 ## Installation
 
-1. HACS → Integrationen → ⋮ → Benutzerdefinierte Repositories → `https://github.com/Ronny-1979/schichtplan`, Typ **Integration**
-2. Schichtplan installieren, Home Assistant neu starten
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → **Schichtplan**
-4. Name und Zeiten der fünf Schichten eintragen (Namen frei wählbar, die Wochenend-Schichten heißen standardmäßig "WE Früh" und "WE Spät") (später änderbar unter *Konfigurieren*)
+Ab Home Assistant 2026.11 heißt HACS **Marketplace** und ist fest eingebaut. Du findest ihn unter *Einstellungen → Marketplace*.
 
-Die Karte wird automatisch geladen, es ist keine Ressource einzutragen. Einmal Browser-Cache leeren (Strg+F5), falls sie nicht auftaucht.
+1. *Einstellungen → Marketplace → Add from link*, `Ronny-1979/schichtplan` eintragen, Typ *Integration*
+2. Schichtplan installieren und Home Assistant neu starten
+3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Schichtplan*
+4. Name (z. B. die Person) und die Zeiten der fünf Schichten eintragen. Die Namen sind frei wählbar. Die Wochenend-Schichten heißen standardmäßig "WE Früh" und "WE Spät". Alles ist später unter *Konfigurieren* änderbar.
 
-## Karte
+Mit älterem HACS: *HACS → Benutzerdefinierte Repositories* mit der gleichen URL, Typ *Integration*.
 
-Beim Anlegen der Karte im Dashboard gibt es einen visuellen Editor: Dort wählst du den Schichtplan (die Person) aus einer Liste aus und kannst optional einen Titel setzen. YAML geht weiterhin:
+Die Karte lädt sich automatisch, es ist keine Ressource einzutragen. Nach Installation und nach jedem Update: Home Assistant neu starten und die Seite mit Strg+F5 neu laden (in der App den Frontend-Cache zurücksetzen).
+
+## Karte einrichten
+
+Dashboard bearbeiten → *Karte hinzufügen* → "Schichtplan". Im visuellen Editor wählst du den Plan (die Person) aus einer Liste aus und kannst optional einen Titel setzen.
+
+Per YAML:
 
 ```yaml
 type: custom:schichtplan-card
+entry_id: Tina            # Name oder ID des Plans, nötig bei mehreren Plänen
 title: Schichtplan        # optional
-entry_id: Schichtplan     # optional, nur bei mehreren Plänen (ID oder Name)
 colors:                   # optional
   frueh: "#f59e0b"
   mittel: "#14b8a6"
@@ -35,6 +46,8 @@ colors:                   # optional
   frei: "#94a3b8"
 ```
 
+Bedienung: Tag antippen, im Popup die Schicht wählen. "Leeren" löscht den Eintrag, "Frei" markiert den Tag als frei.
+
 ## Service
 
 ```yaml
@@ -43,11 +56,12 @@ data:
   date: "2026-12-24"
   end_date: "2026-12-31"   # optional
   shift: frueh             # frueh | mittel | spaet | we1 | we2 | frei | clear
+  entry_id: Tina           # nur bei mehreren Plänen
 ```
 
 ## Beispiele für Automationen
 
-Wecker-Licht, wenn morgen Frühschicht ist:
+Erinnerung am Vorabend einer Frühschicht:
 
 ```yaml
 triggers:
@@ -60,7 +74,7 @@ conditions:
 actions:
   - action: notify.notify
     data:
-      message: "Morgen Frühschicht, Wecker ist gestellt."
+      message: "Morgen Frühschicht."
 ```
 
 Heizung 30 Minuten vor Schichtende hochfahren:
@@ -79,10 +93,10 @@ actions:
       temperature: 21
 ```
 
-Die Entity-IDs hängen vom gewählten Namen ab, bitte unter *Geräte & Dienste* nachsehen.
+Die Entity-IDs hängen vom Namen des Plans ab, bitte unter *Geräte & Dienste* nachsehen.
 
 ## Hinweise
 
-- Der Plan liegt lokal in `.storage/schichtplan.<id>` und wird beim Entfernen der Integration gelöscht. Er ist Teil der normalen HA-Backups.
-- Schichtzeiten gelten für alle Tage gleichzeitig. Eine Änderung in den Optionen wirkt auch rückwirkend.
+- Der Plan liegt lokal in `.storage/schichtplan.<id>` und wird beim Entfernen der Integration gelöscht. Er ist Teil der normalen Home-Assistant-Backups.
+- Schichtzeiten gelten für alle Tage eines Plans gleichzeitig. Eine Änderung in den Optionen wirkt auch rückwirkend.
 - Tests der Logik: `pip install pytest && pytest tests`
