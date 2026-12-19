@@ -478,11 +478,16 @@ class SchichtplanCard extends HTMLElement {
     const now = new Date();
     const todayIso = iso(now.getFullYear(), now.getMonth(), now.getDate());
     const counts = {};
+    const customs = {};
     let cells = '<span class="blank"></span>'.repeat(first);
     for (let d = 1; d <= count; d++) {
       const date = iso(this._y, this._m, d);
       const infos = (this._days[date] || []).map((v) => this._info(v)).filter(Boolean);
-      infos.forEach((i) => { counts[i.id] = (counts[i.id] || 0) + 1; });
+      infos.forEach((i) => {
+        const k = i.custom ? `c:${i.name}` : i.id;
+        counts[k] = (counts[k] || 0) + 1;
+        if (i.custom) customs[k] = { id: k, name: i.name, color: CUSTOM_COLOR };
+      });
       const mix = (c) => `color-mix(in srgb, ${safeColor(c)} 88%, transparent)`;
       let bg = "";
       if (infos.length === 1) bg = `style="background: ${mix(infos[0].color)}"`;
@@ -503,7 +508,7 @@ class SchichtplanCard extends HTMLElement {
         <span>${d}</span>${label}</button>`;
     }
     const summary = this._shifts
-      .concat(this._places)
+      .concat(this._places, Object.values(customs))
       .filter((s) => counts[s.id] > 0)
       .map((s) => `<span class="chip" style="background: color-mix(in srgb, ${safeColor(s.color)} 88%, transparent)">${counts[s.id]} ${esc(s.name)}</span>`)
       .join("");
