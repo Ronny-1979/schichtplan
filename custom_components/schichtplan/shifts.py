@@ -313,35 +313,81 @@ def _event(
     return ShiftEvent(info.id, info.name, day, start, end, info.color)
 
 
-def event_for_day(days: dict[str, str], options: dict, day: date, tz: tzinfo) -> ShiftEvent | None:
-    """Event für einen Tag (None bei frei, nicht geplant oder gelöschter Schicht/Ort)."""
-    value = days.get(day.isoformat())
-    if not value:
-        return None
-    return _event(shift_map(options), place_map(options), value, day, tz)
+def as_list(value) -> list[str]:
+    """Tageswert (alt: Text, neu: Liste) in eine Liste von Einträgen wandeln."""
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, (list, tuple)):
+        return [v for v in value if isinstance(v, str) and v]
+    return []
+
+
+def entry_id(value: str) -> str:
+    """ID einer Schicht bzw. eines Ortes aus einem Tageseintrag."""
+    return value.partition("@")[0]
+
+
+def _order(values: list[str]) -> list[str]:
+    main = [v for v in values if "@" not in v]
+    places = sorted((v for v in values if "@" in v), key=lambda v: v.partition("@")[2])
+    return main + places
+
+
+def merge_entry(current: list[str], new: str) -> list[str]:
+    """Eintrag zu einem Tag hinzufügen.
+
+    Schicht/frei ersetzt die bisherige Schicht (Orte bleiben, außer bei frei).
+    Ein Ort ersetzt denselben Ort und löst 'frei' ab.
+    """
+    if new == OFF:
+        return [OFF]
+    if "@" in new:
+        kept = [v for v in current if v != OFF and entry_id(v) != entry_id(new)]
+        return _order(kept + [new])
+    kept = [v for v in current if "@" in v]
+    return _order([new] + kept)
+
+
+def remove_entry(current: list[str], ref: str) -> list[str]:
+    """Eintrag mit dieser ID (Schicht, Ort oder 'frei') entfernen."""
+    return [v for v in current if entry_id(v) != ref]
+
+
+def events_for_day(days: dict, options: dict, day: date, tz: tzinfo) -> list[ShiftEvent]:
+    """Alle Einträge eines Tages als Events (leer bei frei oder nicht geplant)."""
+    shifts = shift_map(options)
+    places = place_map(options)
+    result = [
+        ev
+        for v in as_list(days.get(day.isoformat()))
+        if (ev := _event(shifts, places, v, day, tz)) is not None
+    ]
+    return sorted(result, key=lambda ev: ev.start)
+
+
+def event_for_day(days: dict, options: dict, day: date, tz: tzinfo) -> ShiftEvent | None:
+    """Erstes Event eines Tages (None bei frei, nicht geplant oder gelöscht)."""
+    events = events_for_day(days, options, day, tz)
+    return events[0] if events else None
 
 
 def events_between(
-    days: dict[str, str], options: dict, start: datetime, end: datetime, tz: tzinfo
+    days: dict, options: dict, start: datetime, end: datetime, tz: tzinfo
 ) -> list[ShiftEvent]:
     """Alle Einträge, die den Zeitraum [start, end) berühren (inkl. Nachtschicht von gestern)."""
-    shifts = shift_map(options)
-    places = place_map(options)
     first = start.astimezone(tz).date() - timedelta(days=1)
     last = end.astimezone(tz).date()
     result: list[ShiftEvent] = []
     day = first
     while day <= last:
-        value = days.get(day.isoformat())
-        if value:
-            ev = _event(shifts, places, value, day, tz)
-            if ev and ev.end > start and ev.start < end:
+        for ev in events_for_day(days, options, day, tz):
+            if ev.end > start and ev.start < end:
                 result.append(ev)
         day += timedelta(days=1)
     return sorted(result, key=lambda ev: ev.start)
 
 
-def month_days(days: dict[str, str], year: int, month: int) -> dict[str, str]:
-    """Nur die Einträge eines Monats."""
+def month_days(days: dict, year: int, month: int) -> dict[str, list[str]]:
+    """Nur die Einträge eines Monats (je Tag eine Liste)."""
     prefix = f"{year:04d}-{month:02d}-"
-    return {k: v for k, v in days.items() if k.startswith(prefix)}
+    return {k: as_list(v) for k, v in days.items() if k.startswith(prefix) and as_list(v)}

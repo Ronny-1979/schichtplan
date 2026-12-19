@@ -68,7 +68,7 @@ def test_dst_change_does_not_break():
 
 def test_month_days():
     days = {"2026-12-01": "frueh", "2027-01-01": "nacht"}
-    assert shifts.month_days(days, 2026, 12) == {"2026-12-01": "frueh"}
+    assert shifts.month_days(days, 2026, 12) == {"2026-12-01": ["frueh"]}
 
 
 def test_find_shift_by_id_or_name():
@@ -158,3 +158,47 @@ def test_names_must_be_unique_across_shifts_and_places():
     with pytest.raises(ValueError):
         shifts.check_unique_names([FRUEH], [{"id": "p1", "name": "früh"}])
     shifts.check_unique_names([FRUEH], [{"id": "p1", "name": "Laden"}])
+
+
+# --- mehrere Einträge pro Tag -------------------------------------------------
+as_list = shifts.as_list
+events_for_day = shifts.events_for_day
+merge_entry = shifts.merge_entry
+remove_entry = shifts.remove_entry
+
+
+def test_as_list_legacy():
+    assert as_list("frueh") == ["frueh"]
+    assert as_list(["a", "b@08:00"]) == ["a", "b@08:00"]
+    assert as_list(None) == []
+
+
+def test_merge_shift_then_place():
+    v = merge_entry([], "frueh")
+    v = merge_entry(v, "pjob@15:00")
+    assert v == ["frueh", "pjob@15:00"]
+    # andere Schicht ersetzt nur die Schicht
+    assert merge_entry(v, "spaet") == ["spaet", "pjob@15:00"]
+    # derselbe Ort wird ersetzt, nicht verdoppelt
+    assert merge_entry(v, "pjob@16:30") == ["frueh", "pjob@16:30"]
+
+
+def test_merge_frei_and_remove():
+    assert merge_entry(["frueh", "pjob@15:00"], "frei") == ["frei"]
+    assert merge_entry(["frei"], "pjob@15:00") == ["pjob@15:00"]
+    assert remove_entry(["frueh", "pjob@15:00"], "pjob") == ["frueh"]
+    assert remove_entry(["frueh"], "frueh") == []
+
+
+def test_two_events_one_day():
+    from datetime import date
+    from zoneinfo import ZoneInfo
+
+    opts = {
+        "shifts": [{"id": "frueh", "name": "Früh", "start": "05:30", "end": "13:30", "color": "#f59e0b"}],
+        "places": [{"id": "pjob", "name": "Zweitjob", "end": "23:00", "color": "#22c55e"}],
+    }
+    days = {"2026-12-19": ["frueh", "pjob@16:00"]}
+    evs = events_for_day(days, opts, date(2026, 12, 19), ZoneInfo("Europe/Berlin"))
+    assert [e.name for e in evs] == ["Früh", "Zweitjob"]
+    assert evs[1].start.hour == 16 and evs[1].end.hour == 23

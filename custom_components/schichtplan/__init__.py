@@ -50,6 +50,7 @@ SET_SHIFT_SCHEMA = vol.Schema(
         vol.Optional("end_date"): cv.date,
         vol.Required("shift"): cv.string,
         vol.Optional("start"): cv.time,
+        vol.Optional("remove", default=False): cv.boolean,
         vol.Optional("entry_id"): cv.string,
     }
 )
@@ -124,6 +125,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         if (end - start).days >= MAX_RANGE_DAYS:
             raise ServiceValidationError(f"Maximal {MAX_RANGE_DAYS} Tage pro Aufruf")
         ref = call.data["shift"].strip()
+        remove = call.data.get("remove", False)
         if ref.casefold() == CLEAR:
             value = None
         elif ref.casefold() == OFF:
@@ -134,9 +136,12 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             if info is not None:
                 value = info.id
             elif place is not None:
-                if "start" not in call.data:
+                if remove:
+                    value = place.id
+                elif "start" not in call.data:
                     raise ServiceValidationError(f"Für den Ort '{place.name}' ist 'start' nötig")
-                value = place_value(place.id, call.data["start"])
+                else:
+                    value = place_value(place.id, call.data["start"])
             else:
                 names = ", ".join(
                     [s.name for s in get_shifts(entry.options)]
@@ -147,7 +152,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                 )
         day = start
         while day <= end:
-            plan.set_day(day, value)
+            plan.set_day(day, value, remove=remove and value is not None)
             day += timedelta(days=1)
         plan.commit()
 

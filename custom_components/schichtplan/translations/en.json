@@ -55,6 +55,10 @@
         "start": {
           "name": "Start",
           "description": "Start time, only needed for a place."
+        },
+        "remove": {
+          "name": "Remove",
+          "description": "Only remove this entry from the day instead of adding it."
         }
       }
     }

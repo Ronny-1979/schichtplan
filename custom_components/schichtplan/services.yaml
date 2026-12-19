@@ -20,6 +20,11 @@ set_shift:
       example: "18:30"
       selector:
         time:
+    remove:
+      required: false
+      default: false
+      selector:
+        boolean:
     entry_id:
       required: false
       selector:

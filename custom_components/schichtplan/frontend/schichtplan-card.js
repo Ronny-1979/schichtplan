@@ -14,6 +14,7 @@ const TEXTS = {
     nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
     places: "Orte", addPlace: "Ort hinzufügen", newPlace: "Ort", noPlaces: "Noch keine Orte angelegt.",
     placeEnd: "Ende (Standard)", placeHint: "Orte haben keine feste Zeit. Beim Eintragen gibst du nur den Beginn an, als Ende gilt die hier eingestellte Zeit.",
+    done: "Fertig", removeEntry: "Vom Tag entfernen",
     placeStart: "Beginn", placeAsk: "Beginn wählen", from: "ab", until: "Ende", save: "Speichern", back: "Zurück", needTime: "Bitte einen Beginn angeben.",
     confirmDeletePlace: (n) => `Ort "${n}" löschen? Alle Tage mit diesem Ort werden geleert.`,
   },
@@ -26,6 +27,7 @@ const TEXTS = {
     nightHint: "A shift ending before its start runs past midnight.",
     places: "Places", addPlace: "Add place", newPlace: "Place", noPlaces: "No places yet.",
     placeEnd: "End (default)", placeHint: "Places have no fixed times. When you enter a day you only give the start; the end is the time set here.",
+    done: "Done", removeEntry: "Remove from day",
     placeStart: "Start", placeAsk: "Choose start", from: "from", until: "End", save: "Save", back: "Back", needTime: "Please enter a start time.",
     confirmDeletePlace: (n) => `Delete place "${n}"? All days using it will be cleared.`,
   },
@@ -125,7 +127,9 @@ class SchichtplanCard extends HTMLElement {
       const msg = { type: `${DOMAIN}/get_month`, year: this._y, month: this._m + 1 };
       if (this._config && this._config.entry_id) msg.entry_id = this._config.entry_id;
       const res = await this._hass.callWS(msg);
-      this._days = res.days || {};
+      this._days = Object.fromEntries(
+        Object.entries(res.days || {}).map(([k, v]) => [k, Array.isArray(v) ? v : v ? [v] : []])
+      );
       this._shifts = res.shifts || [];
       this._map = Object.fromEntries(this._shifts.map((s) => [s.id, s]));
       this._places = res.places || [];
@@ -174,16 +178,34 @@ class SchichtplanCard extends HTMLElement {
     }
   }
 
-  async _applyShift(date, key, start) {
+  _merge(list, value) {
+    const id = (v) => v.split("@")[0];
+    const place = value.includes("@");
+    let out;
+    if (value === "frei") out = ["frei"];
+    else if (place) out = list.filter((v) => v !== "frei" && id(v) !== id(value)).concat(value);
+    else out = [value].concat(list.filter((v) => v.includes("@")));
+    const main = out.filter((v) => !v.includes("@"));
+    const places = out.filter((v) => v.includes("@")).sort((x, y) => x.split("@")[1].localeCompare(y.split("@")[1]));
+    return main.concat(places);
+  }
+
+  async _applyShift(date, key, start, remove = false) {
     if (!this._shifts) return;
     const place = this._placeMap[key];
+    const list = this._days[date] || [];
     if (key === "clear") delete this._days[date];
-    else this._days[date] = place ? `${key}@${start}` : key;
+    else if (remove) {
+      const left = list.filter((v) => v.split("@")[0] !== key);
+      if (left.length) this._days[date] = left;
+      else delete this._days[date];
+    } else this._days[date] = this._merge(list, place ? `${key}@${start}` : key);
     this._render();
     const name = key === "clear" || key === "frei" ? key : (place || this._map[key] || {}).name;
     if (!name) return;
     const data = { date, shift: name };
-    if (place) data.start = start;
+    if (place && !remove) data.start = start;
+    if (remove) data.remove = true;
     if (this._config && this._config.entry_id) data.entry_id = this._config.entry_id;
     try {
       await this._hass.callService(DOMAIN, "set_shift", data);
@@ -196,30 +218,37 @@ class SchichtplanCard extends HTMLElement {
     if (!this._shifts) return;
     this._closePopup();
     const t = this._t;
-    const current = this._days[date] || "";
-    const [curRef, curAt] = current.split("@");
+    const cur = () => {
+      const list = this._days[date] || [];
+      const places = {};
+      list.filter((v) => v.includes("@")).forEach((v) => { const [i, at] = v.split("@"); places[i] = at; });
+      return { main: list.find((v) => !v.includes("@")) || "", places };
+    };
     const [y, m, d] = date.split("-").map(Number);
     const heading = new Intl.DateTimeFormat(this._locale, { weekday: "long", day: "numeric", month: "long" }).format(
       new Date(y, m - 1, d)
     );
     const listView = () => {
+      const { main, places } = cur();
       const rows = this._shifts
-        .map((s) => this._popupRow("pick", s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), current === s.id))
+        .map((s) => this._popupRow("pick", s.id, s.name, `${s.start}–${s.end}`, safeColor(s.color), main === s.id))
         .concat(
           this._places.map((p) =>
-            this._popupRow("place", p.id, p.name, curAt && curRef === p.id ? `${t.from} ${curAt}` : t.placeAsk, safeColor(p.color), curRef === p.id && !!curAt)
+            this._popupRow("place", p.id, p.name, places[p.id] ? `${t.from} ${places[p.id]}` : t.placeAsk, safeColor(p.color), !!places[p.id])
           ),
-          this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, current === "frei"),
+          this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, main === "frei"),
           this._popupRow("pick", "clear", t.clear, "", null, false)
         )
         .join("");
-      return `<div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>${rows}`;
+      const done = this._places.length ? `<button class="save" data-act="close" data-done="1">${esc(t.done)}</button>` : "";
+      return `<div class="top"><h3>${esc(heading)}</h3><button class="x" data-act="close" aria-label="×">×</button></div>${rows}${done}`;
     };
     const lastStart = (id) => {
       try { return window.localStorage.getItem(`schichtplan_start_${id}`) || ""; } catch (err) { return ""; }
     };
     const placeView = (p) => {
-      const value = curRef === p.id && curAt ? curAt : lastStart(p.id) || "08:00";
+      const existing = cur().places[p.id];
+      const value = existing || lastStart(p.id) || "08:00";
       return `<div class="top"><button class="x" data-act="back" aria-label="${esc(t.back)}">‹</button><h3>${esc(p.name)}</h3>
           <button class="x" data-act="close" aria-label="×">×</button></div>
         <div class="hint">${esc(heading)}</div>
@@ -227,7 +256,8 @@ class SchichtplanCard extends HTMLElement {
         <input id="st" class="ti" type="time" value="${esc(value)}">
         <div class="hint">${esc(t.until)}: ${esc(p.end)}</div>
         <div class="err" id="err"></div>
-        <button class="save" data-act="save" data-key="${esc(p.id)}">${esc(t.save)}</button>`;
+        <button class="save" data-act="save" data-key="${esc(p.id)}">${esc(t.save)}</button>
+        ${existing ? `<button class="del" data-act="drop" data-key="${esc(p.id)}">${esc(t.removeEntry)}</button>` : ""}`;
     };
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
@@ -255,6 +285,8 @@ class SchichtplanCard extends HTMLElement {
         .ti { font: inherit; font-size: 22px; width: 100%; box-sizing: border-box; padding: 10px; border-radius: 10px;
           color: var(--primary-text-color, #000); background: var(--secondary-background-color, #eee); border: 1px solid var(--divider-color, #ccc); }
         .err { color: var(--error-color, #d00); font-size: 13px; min-height: 18px; margin-top: 8px; }
+        .del { width: 100%; margin-top: 8px; padding: 12px; border-radius: 10px; cursor: pointer; font: inherit;
+          background: none; color: var(--error-color, #d00); border: 1px solid var(--divider-color, #ccc); }
         .save { width: 100%; margin-top: 8px; padding: 12px; border: 0; border-radius: 10px; cursor: pointer; font: inherit;
           background: var(--primary-color, #03a9f4); color: var(--text-primary-color, #fff); }
       </style>
@@ -265,10 +297,14 @@ class SchichtplanCard extends HTMLElement {
       if (!el) return;
       const act = el.dataset.act;
       if (act === "close") {
-        if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x")) this._closePopup();
+        if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x") || el.dataset.done) this._closePopup();
       } else if (act === "pick") {
-        this._closePopup();
         this._applyShift(date, el.dataset.key);
+        if (el.dataset.key === "clear" || el.dataset.key === "frei" || !this._places.length) this._closePopup();
+        else dialog.innerHTML = listView();
+      } else if (act === "drop") {
+        this._applyShift(date, el.dataset.key, null, true);
+        dialog.innerHTML = listView();
       } else if (act === "place") {
         const p = this._placeMap[el.dataset.key];
         if (p) {
@@ -286,8 +322,8 @@ class SchichtplanCard extends HTMLElement {
         }
         const id = el.dataset.key;
         try { window.localStorage.setItem(`schichtplan_start_${id}`, input.value); } catch (err) { /* ignore */ }
-        this._closePopup();
         this._applyShift(date, id, input.value.slice(0, 5));
+        dialog.innerHTML = listView();
       }
     });
     document.body.appendChild(host);
@@ -330,7 +366,7 @@ class SchichtplanCard extends HTMLElement {
       .wd { font-size: 11px; color: var(--secondary-text-color); text-align: center; margin-bottom: 4px; }
       .day { aspect-ratio: 1 / 1; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 13px; }
-      .day small { font-size: 10px; font-weight: 500; min-height: 12px; }
+      .day small { font-size: 10px; line-height: 11px; font-weight: 500; min-height: 11px; }
       .day.today { border: 2px solid var(--primary-color); }
       .blank { visibility: hidden; }
       .sum { font-size: 12px; color: var(--secondary-text-color); margin-top: 10px; }
@@ -357,13 +393,18 @@ class SchichtplanCard extends HTMLElement {
     let cells = '<span class="blank"></span>'.repeat(first);
     for (let d = 1; d <= count; d++) {
       const date = iso(this._y, this._m, d);
-      const info = this._info(this._days[date]);
-      if (info) counts[info.id] = (counts[info.id] || 0) + 1;
-      const color = info ? safeColor(info.color) : null;
-      const bg = color ? `style="background: color-mix(in srgb, ${color} 30%, transparent)"` : "";
-      const label = info ? esc(info.place ? info.start : this._short(info)) : "";
+      const infos = (this._days[date] || []).map((v) => this._info(v)).filter(Boolean);
+      infos.forEach((i) => { counts[i.id] = (counts[i.id] || 0) + 1; });
+      const mix = (c) => `color-mix(in srgb, ${safeColor(c)} 30%, transparent)`;
+      let bg = "";
+      if (infos.length === 1) bg = `style="background: ${mix(infos[0].color)}"`;
+      else if (infos.length > 1) {
+        const stops = infos.map((i, n) => `${mix(i.color)} ${(n * 100) / infos.length}% ${((n + 1) * 100) / infos.length}%`);
+        bg = `style="background: linear-gradient(135deg, ${stops.join(", ")})"`;
+      }
+      const label = infos.map((i) => `<small>${esc(i.place ? i.start : this._short(i))}</small>`).join("") || "<small></small>";
       cells += `<button class="day ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
-        <span>${d}</span><small>${label}</small></button>`;
+        <span>${d}</span>${label}</button>`;
     }
     const summary = this._shifts
       .concat(this._places)

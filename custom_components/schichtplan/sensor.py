@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import NONE, OFF, event_for_day, get_places, get_shifts
+from .shifts import NONE, OFF, as_list, events_for_day, get_places, get_shifts
 from .store import ShiftPlan
 
 
@@ -68,26 +68,38 @@ class ShiftDaySensor(SensorEntity):
         opts = self._entry.options
         return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, NONE]
 
-    def _event(self):
-        return event_for_day(
+    def _events(self):
+        return events_for_day(
             self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
         )
 
     @property
     def native_value(self) -> str:
-        if self._plan.days.get(self._day.isoformat()) == OFF:
+        events = self._events()
+        if events:
+            return events[0].name
+        if OFF in as_list(self._plan.days.get(self._day.isoformat())):
             return OFF
-        event = self._event()
-        return event.name if event else NONE
+        return NONE
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         attrs: dict[str, Any] = {"date": self._day.isoformat()}
-        event = self._event()
-        if event:
+        events = self._events()
+        if events:
+            event = events[0]
             attrs["shift_id"] = event.key
             attrs["color"] = event.color
             attrs["place"] = event.location is not None
             attrs["start"] = event.start.isoformat()
             attrs["end"] = event.end.isoformat()
+            attrs["entries"] = [
+                {
+                    "name": e.name,
+                    "place": e.location is not None,
+                    "start": e.start.isoformat(),
+                    "end": e.end.isoformat(),
+                }
+                for e in events
+            ]
         return attrs

@@ -10,9 +10,10 @@ Schichtkalender mit frei definierbaren Schichten. Du tippst im Monatskalender ei
 
 - **Karte** `custom:schichtplan-card` mit Monatsansicht und Popup zur Schichtauswahl. Im visuellen Editor wählst du den Plan (die Person) und verwaltest dessen Schichten.
 - **Orte ohne feste Zeiten:** zum Beispiel für einen Zweitjob. Du legst im Editor nur einen Namen und eine Farbe an. Beim Eintragen eines Tages wählst du den Ort und gibst nur den Beginn ein. Als Ende gilt standardmäßig 23:00 Uhr (pro Ort änderbar). Im Kalender steht der Ort als Terminort.
+- **Mehrere Einträge pro Tag:** zum Beispiel erst der Hauptjob (Früh) und danach der Zweitjob (Ort ab 16:00). Eine Schicht ersetzt nur die bisherige Schicht, Orte bleiben erhalten. Im Kalender werden beide Einträge getrennt angezeigt. "Frei" ersetzt den ganzen Tag.
 - **Eigene Schichten:** bis zu 12 pro Plan, jede mit Name, Beginn, Ende und Farbe. Neue Pläne starten mit Früh, Mittel, Spät, WE Früh und WE Spät, die du ändern, löschen oder ergänzen kannst.
 - **Kalender** `calendar.<name>`: jede Schicht als Termin mit echten Zeiten. Schichten über Mitternacht werden unterstützt. Der Trigger "Kalender-Termin beginnt/endet" funktioniert in Automationen.
-- **Sensoren** "Schicht heute" und "Schicht morgen": Zustand ist der Name der Schicht, `frei` oder `none` (nicht geplant). Attribute: `shift_id`, `color`, `place` (true bei einem Ort), `start`, `end`.
+- **Sensoren** "Schicht heute" und "Schicht morgen": Zustand ist der Name der Schicht, `frei` oder `none` (nicht geplant). Attribute: `shift_id`, `color`, `place` (true bei einem Ort), `start`, `end` (jeweils vom ersten Eintrag des Tages) und `entries` (alle Einträge des Tages).
 - **Mehrere Personen:** Die Integration kann mehrfach eingerichtet werden (z. B. "Ronny", "Tina"). Jeder Plan hat eigenen Kalender, eigene Sensoren, eigene Zeiten.
 - **Service** `schichtplan.set_shift`: Tag oder Zeitraum setzen oder löschen.
 
@@ -59,6 +60,7 @@ data:
   end_date: "2026-12-31"   # optional
   shift: Früh              # Name einer Schicht oder eines Ortes, frei oder clear
   start: "18:30"           # nur bei einem Ort nötig
+  remove: false            # true = nur diesen Eintrag vom Tag entfernen
   entry_id: Tina           # nur bei mehreren Plänen
 ```
 
