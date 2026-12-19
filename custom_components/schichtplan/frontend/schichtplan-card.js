@@ -356,7 +356,7 @@ class SchichtplanCard extends HTMLElement {
       :host { display: block; }
       ha-card { padding: 12px; }
       .head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-      .title { font-size: 16px; font-weight: 500; text-transform: capitalize; }
+      .title { font-size: 18px; font-weight: 700; text-transform: capitalize; }
       .sub { font-size: 12px; color: var(--secondary-text-color); }
       button { font: inherit; color: var(--primary-text-color); cursor: pointer; }
       .nav { display: flex; align-items: center; gap: 4px; }
@@ -364,10 +364,15 @@ class SchichtplanCard extends HTMLElement {
       .nav button:hover { background: var(--secondary-background-color); }
       .wd, .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
       .wd { font-size: 11px; color: var(--secondary-text-color); text-align: center; margin-bottom: 4px; }
-      .day { aspect-ratio: 1 / 1; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color);
-        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 13px; }
-      .day small { font-size: 10px; line-height: 11px; font-weight: 500; min-height: 11px; }
-      .day.today { border: 2px solid var(--primary-color); }
+      .wd, .grid { gap: 5px; }
+      .day { aspect-ratio: 1 / 0.85; border-radius: 10px; border: 0; background: rgba(127, 127, 127, 0.12); color: var(--secondary-text-color);
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 0; font-size: 15px; font-weight: 700; }
+      .day.has { color: #fff; }
+      .day small { font-size: 10px; line-height: 11px; font-weight: 600; min-height: 0; }
+      .day.today { box-shadow: 0 0 0 2px var(--primary-color); }
+      .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 8px; margin: 0 6px 6px 0; border-radius: 12px;
+        background: rgba(127, 127, 127, 0.14); color: var(--primary-text-color); }
+      .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
       .blank { visibility: hidden; }
       .sum { font-size: 12px; color: var(--secondary-text-color); margin-top: 10px; }
       .err { color: var(--error-color); font-size: 13px; }
@@ -395,22 +400,23 @@ class SchichtplanCard extends HTMLElement {
       const date = iso(this._y, this._m, d);
       const infos = (this._days[date] || []).map((v) => this._info(v)).filter(Boolean);
       infos.forEach((i) => { counts[i.id] = (counts[i.id] || 0) + 1; });
-      const mix = (c) => `color-mix(in srgb, ${safeColor(c)} 30%, transparent)`;
+      const mix = (c) => `color-mix(in srgb, ${safeColor(c)} 88%, transparent)`;
       let bg = "";
       if (infos.length === 1) bg = `style="background: ${mix(infos[0].color)}"`;
       else if (infos.length > 1) {
-        const stops = infos.map((i, n) => `${mix(i.color)} ${(n * 100) / infos.length}% ${((n + 1) * 100) / infos.length}%`);
-        bg = `style="background: linear-gradient(135deg, ${stops.join(", ")})"`;
+        const cut = (n) => (n === 0 ? 0 : 55 + ((n - 1) * 45) / (infos.length - 1));
+        const stops = infos.map((i, n) => `${mix(i.color)} ${cut(n)}% ${n === infos.length - 1 ? 100 : cut(n + 1)}%`);
+        bg = `style="background: linear-gradient(180deg, ${stops.join(", ")})"`;
       }
       const label = infos.map((i) => `<small>${esc(i.place ? i.start : this._short(i))}</small>`).join("") || "<small></small>";
-      cells += `<button class="day ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
+      cells += `<button class="day ${infos.length ? "has" : ""} ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span>${label}</button>`;
     }
     const summary = this._shifts
       .concat(this._places)
       .filter((s) => counts[s.id] > 0)
-      .map((s) => `${counts[s.id]} ${esc(s.name)}`)
-      .join(", ");
+      .map((s) => `<span class="chip"><i style="background:${safeColor(s.color)}"></i>${counts[s.id]} ${esc(s.name)}</span>`)
+      .join("");
 
     this.shadowRoot.innerHTML = `<style>${styles}</style>
       <ha-card>
