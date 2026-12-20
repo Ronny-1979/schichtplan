@@ -235,3 +235,13 @@ def test_custom_entry():
     assert evs[1].start.hour == 14 and evs[1].end.minute == 30
     with pytest.raises(ValueError):
         shifts.custom_value("   ", "14:00", "15:00")
+
+
+def test_urlaub():
+    assert shifts.merge_entry(["frueh", "pj@16:00"], "urlaub") == ["urlaub"]
+    assert shifts.merge_entry(["urlaub"], "frueh") == ["frueh"]
+    assert shifts.merge_entry(["urlaub"], "pj@16:00") == ["pj@16:00"]
+    assert shifts.merge_entry(["frei"], "urlaub") == ["urlaub"]
+    assert "urlaub" in shifts.RESERVED
+    evs = shifts.events_for_day({"2026-12-21": ["urlaub"]}, opts(FRUEH), date(2026, 12, 21), TZ)
+    assert evs == []

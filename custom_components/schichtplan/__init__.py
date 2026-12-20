@@ -24,6 +24,7 @@ from .shifts import (
     CLEAR,
     CUSTOM,
     OFF,
+    URLAUB,
     check_unique_names,
     custom_value,
     find_place,
@@ -134,6 +135,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             value = None
         elif ref.casefold() == OFF:
             value = OFF
+        elif ref.casefold() == URLAUB:
+            value = URLAUB
         elif ref.casefold() == CUSTOM:
             missing = [k for k in ("title", "start", "end") if k not in call.data]
             if missing:
@@ -162,7 +165,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
                     + [p.name for p in get_places(entry.options)]
                 )
                 raise ServiceValidationError(
-                    f"'{ref}' gibt es nicht. Verfügbar: {names}, {OFF}, {CLEAR}"
+                    f"'{ref}' gibt es nicht. Verfügbar: {names}, {OFF}, {URLAUB}, {CLEAR}"
                 )
         day = start
         while day <= end:

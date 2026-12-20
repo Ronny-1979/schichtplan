@@ -18,19 +18,22 @@
       "today": {
         "name": "Shift today",
         "state": {
-          "frei": "Off"
+          "frei": "Off",
+          "urlaub": "Vacation"
         }
       },
       "tomorrow": {
         "name": "Shift tomorrow",
         "state": {
-          "frei": "Off"
+          "frei": "Off",
+          "urlaub": "Vacation"
         }
       },
       "now": {
         "name": "Shift now",
         "state": {
-          "frei": "Off"
+          "frei": "Off",
+          "urlaub": "Vacation"
         }
       },
       "period": {

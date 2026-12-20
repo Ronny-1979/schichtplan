@@ -12,7 +12,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import ShiftEvent, events_between
+from .shifts import URLAUB, ShiftEvent, as_list, events_between
 from .store import ShiftPlan
 
 
@@ -72,4 +72,18 @@ class ShiftCalendar(CalendarEntity):
     async def async_get_events(
         self, hass: HomeAssistant, start_date: datetime, end_date: datetime
     ) -> list[CalendarEvent]:
-        return [_to_event(e) for e in self._events(start_date, end_date)]
+        result = [_to_event(e) for e in self._events(start_date, end_date)]
+        day = start_date.astimezone(dt_util.get_default_time_zone()).date()
+        last = end_date.astimezone(dt_util.get_default_time_zone()).date()
+        while day <= last:
+            if URLAUB in as_list(self._plan.days.get(day.isoformat())):
+                result.append(
+                    CalendarEvent(
+                        start=day,
+                        end=day + timedelta(days=1),
+                        summary="Urlaub",
+                        uid=f"{URLAUB}-{day.isoformat()}",
+                    )
+                )
+            day += timedelta(days=1)
+        return result

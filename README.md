@@ -24,7 +24,7 @@ Nach jedem Update: Home Assistant neu starten und die Seite mit Strg+F5 neu lade
 
 ## Bedienung
 
-Tag antippen und die Schicht wählen. Bei einem Ort trägst du nur die Startzeit ein. An einem Tag kann eine Schicht und ein Ort stehen, zum Beispiel Früh und danach der Zweitjob ab 16:00. Mit **Eigener Eintrag** legst du einen einmaligen Termin nur für diesen Tag an (Titel, Beginn, Ende), zum Beispiel einen Arzttermin. Er erscheint auch im Kalender und lässt sich im Popup wieder ändern oder entfernen. *Frei* und *Leeren* räumen den Tag ab. Tage ohne Eintrag gelten als frei.
+Tag antippen und die Schicht wählen. Bei einem Ort trägst du nur die Startzeit ein. An einem Tag kann eine Schicht und ein Ort stehen, zum Beispiel Früh und danach der Zweitjob ab 16:00. Mit **Eigener Eintrag** legst du einen einmaligen Termin nur für diesen Tag an (Titel, Beginn, Ende), zum Beispiel einen Arzttermin. Er erscheint auch im Kalender und lässt sich im Popup wieder ändern oder entfernen. *Frei* und *Urlaub* gelten für den ganzen Tag, Urlaub steht im Kalender als ganztägiger Termin und die Sensoren zeigen `urlaub`. *Leeren* räumt den Tag ab. Tage ohne Eintrag gelten als frei.
 
 ## Was Home Assistant bekommt
 
@@ -42,7 +42,7 @@ action: schichtplan.set_shift
 data:
   date: "2026-12-24"
   end_date: "2026-12-31"   # optional
-  shift: Früh              # Name einer Schicht oder eines Ortes, frei, clear oder custom
+  shift: Früh              # Name einer Schicht oder eines Ortes, frei, urlaub, clear oder custom
   start: "18:30"           # bei einem Ort und bei custom nötig
   end: "20:00"             # nur bei custom
   title: Arzttermin        # nur bei custom (eigener Eintrag für einen Tag)

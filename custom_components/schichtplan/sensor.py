@@ -14,7 +14,7 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.util import dt as dt_util
 
 from .const import DOMAIN, SIGNAL_UPDATED
-from .shifts import OFF, current_event, events_for_day, get_places, get_shifts
+from .shifts import OFF, URLAUB, as_list, current_event, events_for_day, get_places, get_shifts
 from .store import ShiftPlan
 
 
@@ -73,12 +73,16 @@ class ShiftDaySensor(SensorEntity):
     @property
     def options(self) -> list[str]:
         opts = self._entry.options
-        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF]
+        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, URLAUB]
 
     def _events(self):
         return events_for_day(
             self._plan.days, self._entry.options, self._day, dt_util.get_default_time_zone()
         )
+
+    def _idle(self) -> str:
+        """Ohne Termin: 'urlaub' (wenn der Tag so eingetragen ist), sonst 'frei'."""
+        return URLAUB if URLAUB in as_list(self._plan.days.get(self._day.isoformat())) else OFF
 
     def _shown(self, events):
         """Angezeigter Eintrag: heute der zuletzt begonnene (sonst der erste), morgen der erste."""
@@ -94,7 +98,7 @@ class ShiftDaySensor(SensorEntity):
     def native_value(self) -> str:
         events = self._events()
         shown = self._shown(events)
-        return shown.name if shown else OFF
+        return shown.name if shown else self._idle()
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -142,7 +146,10 @@ class ShiftNowSensor(ShiftDaySensor):
     @property
     def native_value(self) -> str:
         event = self._current()
-        return event.name if event else OFF
+        if event:
+            return event.name
+        today = dt_util.now().date().isoformat()
+        return URLAUB if URLAUB in as_list(self._plan.days.get(today)) else OFF
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

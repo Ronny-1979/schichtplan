@@ -12,7 +12,8 @@ OFF = "frei"
 NONE = "none"
 CLEAR = "clear"
 CUSTOM = "custom"
-RESERVED = {OFF, NONE, CLEAR, CUSTOM}
+URLAUB = "urlaub"
+RESERVED = {OFF, NONE, CLEAR, CUSTOM, URLAUB}
 MAX_SHIFTS = 12
 MAX_NAME = 30
 MAX_PLACES = 12
@@ -391,10 +392,10 @@ def merge_entry(current: list[str], new: str) -> list[str]:
     Schicht/frei ersetzt die bisherige Schicht (Orte und manuelle Einträge bleiben, außer bei frei).
     Ein Ort ersetzt denselben Ort, ein manueller Eintrag steht zusätzlich. Beide lösen 'frei' ab.
     """
-    if new == OFF:
-        return [OFF]
+    if new in (OFF, URLAUB):
+        return [new]
     if _is_extra(new):
-        kept = [v for v in current if v != OFF and entry_id(v) != entry_id(new)]
+        kept = [v for v in current if v not in (OFF, URLAUB) and entry_id(v) != entry_id(new)]
         return _order(kept + [new])
     kept = [v for v in current if _is_extra(v)]
     return _order([new] + kept)

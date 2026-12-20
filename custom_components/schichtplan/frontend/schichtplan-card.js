@@ -4,6 +4,7 @@ const DOMAIN = "schichtplan";
 const EVENT = "schichtplan_updated";
 const FREE_COLOR = "#94a3b8";
 const CUSTOM_COLOR = "#64748b";
+const VACATION_COLOR = "#06b6d4";
 const isCustom = (v) => v.startsWith("~");
 const isExtra = (v) => isCustom(v) || v.includes("@");
 const entryId = (v) => (isCustom(v) ? v : v.split("@")[0]);
@@ -23,7 +24,7 @@ const TEXTS = {
     nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
     places: "Orte", addPlace: "Ort hinzufügen", newPlace: "Ort", noPlaces: "Noch keine Orte angelegt.",
     placeEnd: "Ende (Standard)", placeHint: "Orte haben keine feste Zeit. Beim Eintragen gibst du nur den Beginn an, als Ende gilt die hier eingestellte Zeit.",
-    errNames: "Namen dürfen nicht leer sein und nur einmal vorkommen.", done: "Fertig", removeEntry: "Vom Tag entfernen", customNew: "Eigener Eintrag", customTitle: "Titel", needTitle: "Bitte einen Titel angeben.",
+    errNames: "Namen dürfen nicht leer sein und nur einmal vorkommen.", vacation: "Urlaub", done: "Fertig", removeEntry: "Vom Tag entfernen", customNew: "Eigener Eintrag", customTitle: "Titel", needTitle: "Bitte einen Titel angeben.",
     placeStart: "Beginn", placeAsk: "Beginn wählen", from: "ab", until: "Ende", save: "Speichern", back: "Zurück", needTime: "Bitte einen Beginn angeben.",
     confirmDeletePlace: (n) => `Ort "${n}" löschen? Alle Tage mit diesem Ort werden geleert.`,
   },
@@ -36,7 +37,7 @@ const TEXTS = {
     nightHint: "A shift ending before its start runs past midnight.",
     places: "Places", addPlace: "Add place", newPlace: "Place", noPlaces: "No places yet.",
     placeEnd: "End (default)", placeHint: "Places have no fixed times. When you enter a day you only give the start; the end is the time set here.",
-    errNames: "Names must not be empty and must be unique.", done: "Done", removeEntry: "Remove from day", customNew: "Custom entry", customTitle: "Title", needTitle: "Please enter a title.",
+    errNames: "Names must not be empty and must be unique.", vacation: "Vacation", done: "Done", removeEntry: "Remove from day", customNew: "Custom entry", customTitle: "Title", needTitle: "Please enter a title.",
     placeStart: "Start", placeAsk: "Choose start", from: "from", until: "End", save: "Save", back: "Back", needTime: "Please enter a start time.",
     confirmDeletePlace: (n) => `Delete place "${n}"? All days using it will be cleared.`,
   },
@@ -201,6 +202,7 @@ class SchichtplanCard extends HTMLElement {
   _info(value) {
     if (!value) return null;
     if (value === "frei") return { id: "frei", name: this._t.free, color: FREE_COLOR };
+    if (value === "urlaub") return { id: "urlaub", name: this._t.vacation, color: VACATION_COLOR };
     if (isCustom(value)) {
       const c = parseCustom(value);
       return c ? { id: value, name: c.title, color: CUSTOM_COLOR, start: c.start, end: c.end, place: true, custom: true } : null;
@@ -239,8 +241,8 @@ class SchichtplanCard extends HTMLElement {
 
   _merge(list, value) {
     let out;
-    if (value === "frei") out = ["frei"];
-    else if (isExtra(value)) out = list.filter((v) => v !== "frei" && entryId(v) !== entryId(value)).concat(value);
+    if (value === "frei" || value === "urlaub") out = [value];
+    else if (isExtra(value)) out = list.filter((v) => v !== "frei" && v !== "urlaub" && entryId(v) !== entryId(value)).concat(value);
     else out = [value].concat(list.filter(isExtra));
     const main = out.filter((v) => !isExtra(v));
     const extra = out.filter(isExtra).sort((x, y) => startKey(x).localeCompare(startKey(y)));
@@ -293,7 +295,7 @@ class SchichtplanCard extends HTMLElement {
     else if (remove) this._removeLocal(date, key);
     else this._days[date] = this._merge(list, place ? `${key}@${start}` : key);
     this._render();
-    const name = key === "clear" || key === "frei" ? key : (place || this._map[key] || {}).name;
+    const name = key === "clear" || key === "frei" || key === "urlaub" ? key : (place || this._map[key] || {}).name;
     if (!name) return;
     const data = { date, shift: name };
     if (place && !remove) data.start = start;
@@ -324,6 +326,7 @@ class SchichtplanCard extends HTMLElement {
             this._popupRow("place", p.id, p.name, places[p.id] ? `${t.from} ${places[p.id]}` : t.placeAsk, safeColor(p.color), !!places[p.id])
           ),
           this._popupRow("pick", "frei", t.free, t.allDay, FREE_COLOR, main === "frei"),
+          this._popupRow("pick", "urlaub", t.vacation, t.allDay, VACATION_COLOR, main === "urlaub"),
           customs.map((v) => {
             const c = parseCustom(v);
             return c ? this._popupRow("customedit", v, c.title, `${c.start}–${c.end}`, CUSTOM_COLOR, true) : "";
@@ -409,7 +412,7 @@ class SchichtplanCard extends HTMLElement {
         if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x") || el.dataset.done) this._closePopup();
       } else if (act === "pick") {
         this._applyShift(date, el.dataset.key);
-        if (el.dataset.key === "clear" || el.dataset.key === "frei") this._closePopup();
+        if (["clear", "frei", "urlaub"].includes(el.dataset.key)) this._closePopup();
         else dialog.innerHTML = listView();
       } else if (act === "drop") {
         this._applyShift(date, el.dataset.key, null, true);
@@ -547,14 +550,14 @@ class SchichtplanCard extends HTMLElement {
         .map((i) =>
           i.start && i.end
             ? `<small><span class="full">${esc(i.start)}–${esc(i.end)}</span><span class="cmp">${esc(cmp(i.start))}–${esc(cmp(i.end))}</span></small>`
-            : `<small>${esc(i.id === "frei" ? i.name : this._short(i))}</small>`
+            : `<small>${esc(i.id === "frei" || i.id === "urlaub" ? i.name : this._short(i))}</small>`
         )
         .join("") || "<small></small>";
       cells += `<button class="day ${infos.length ? "has" : ""} ${date === todayIso ? "today" : ""}" data-act="day" data-date="${date}" ${bg}>
         <span>${d}</span>${label}</button>`;
     }
     const summary = this._shifts
-      .concat(this._places, Object.values(customs))
+      .concat(this._places, Object.values(customs), counts.urlaub ? [{ id: "urlaub", name: this._t.vacation, color: VACATION_COLOR }] : [])
       .filter((s) => counts[s.id] > 0)
       .map((s) => `<span class="chip" style="background: color-mix(in srgb, ${safeColor(s.color)} 88%, transparent)">${counts[s.id]} ${esc(s.name)}</span>`)
       .join("");

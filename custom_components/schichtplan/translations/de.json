@@ -18,19 +18,22 @@
       "today": {
         "name": "Schicht heute",
         "state": {
-          "frei": "Frei"
+          "frei": "Frei",
+          "urlaub": "Urlaub"
         }
       },
       "tomorrow": {
         "name": "Schicht morgen",
         "state": {
-          "frei": "Frei"
+          "frei": "Frei",
+          "urlaub": "Urlaub"
         }
       },
       "now": {
         "name": "Schicht aktuell",
         "state": {
-          "frei": "Frei"
+          "frei": "Frei",
+          "urlaub": "Urlaub"
         }
       },
       "period": {
