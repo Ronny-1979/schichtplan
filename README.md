@@ -24,7 +24,7 @@ Nach jedem Update: Home Assistant neu starten und die Seite mit Strg+F5 neu lade
 
 ## Bedienung
 
-Tag antippen und die Schicht wählen. Bei einem Ort trägst du nur die Startzeit ein. An einem Tag kann eine Schicht und ein Ort stehen, zum Beispiel Früh und danach der Zweitjob ab 16:00. Mit **Eigener Eintrag** legst du einen einmaligen Termin nur für diesen Tag an (Titel, Beginn, Ende), zum Beispiel einen Arzttermin. Er erscheint auch im Kalender und lässt sich im Popup wieder ändern oder entfernen. *Frei* und *Urlaub* gelten für den ganzen Tag, Urlaub steht im Kalender als ganztägiger Termin und die Sensoren zeigen `urlaub`. *Leeren* räumt den Tag ab. Tage ohne Eintrag gelten als frei.
+Tag antippen und die Schicht wählen. Bei einem Ort trägst du nur die Startzeit ein. An einem Tag kann eine Schicht und ein Ort stehen, zum Beispiel Früh und danach der Zweitjob ab 16:00. Mit **Eigener Eintrag** legst du einen einmaligen Termin nur für diesen Tag an (Titel, Beginn, Ende), zum Beispiel einen Arzttermin. Er erscheint auch im Kalender und lässt sich im Popup wieder ändern oder entfernen. *Frei* und *Urlaub* gelten für den ganzen Tag, Urlaub steht im Kalender als ganztägiger Termin und die Sensoren zeigen `urlaub`. Ein gewählter Eintrag wird mit erneutem Tippen wieder abgewählt. Tage ohne Eintrag gelten als frei.
 
 ## Was Home Assistant bekommt
 

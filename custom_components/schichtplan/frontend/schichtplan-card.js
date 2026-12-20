@@ -331,8 +331,7 @@ class SchichtplanCard extends HTMLElement {
             const c = parseCustom(v);
             return c ? this._popupRow("customedit", v, c.title, `${c.start}–${c.end}`, CUSTOM_COLOR, true) : "";
           }),
-          this._popupRow("customnew", "", t.customNew, "", null, false),
-          this._popupRow("pick", "clear", t.clear, "", null, false)
+          this._popupRow("customnew", "", t.customNew, "", null, false)
         )
         .join("");
       const done = `<button class="save" data-act="close" data-done="1">${esc(t.done)}</button>`;
@@ -411,8 +410,9 @@ class SchichtplanCard extends HTMLElement {
       if (act === "close") {
         if (ev.target.classList.contains("backdrop") || ev.target.classList.contains("x") || el.dataset.done) this._closePopup();
       } else if (act === "pick") {
-        this._applyShift(date, el.dataset.key);
-        if (["clear", "frei", "urlaub"].includes(el.dataset.key)) this._closePopup();
+        // Ein bereits gewählter Eintrag wird mit erneutem Tippen wieder abgewählt
+        this._applyShift(date, el.dataset.key, null, el.classList.contains("on"));
+        if (["frei", "urlaub"].includes(el.dataset.key)) this._closePopup();
         else dialog.innerHTML = listView();
       } else if (act === "drop") {
         this._applyShift(date, el.dataset.key, null, true);
