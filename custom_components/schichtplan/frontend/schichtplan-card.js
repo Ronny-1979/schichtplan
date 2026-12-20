@@ -23,7 +23,7 @@ const TEXTS = {
     nightHint: "Endet eine Schicht vor ihrem Beginn, läuft sie über Mitternacht.",
     places: "Orte", addPlace: "Ort hinzufügen", newPlace: "Ort", noPlaces: "Noch keine Orte angelegt.",
     placeEnd: "Ende (Standard)", placeHint: "Orte haben keine feste Zeit. Beim Eintragen gibst du nur den Beginn an, als Ende gilt die hier eingestellte Zeit.",
-    done: "Fertig", removeEntry: "Vom Tag entfernen", customNew: "Eigener Eintrag", customTitle: "Titel", needTitle: "Bitte einen Titel angeben.",
+    errNames: "Namen dürfen nicht leer sein und nur einmal vorkommen.", done: "Fertig", removeEntry: "Vom Tag entfernen", customNew: "Eigener Eintrag", customTitle: "Titel", needTitle: "Bitte einen Titel angeben.",
     placeStart: "Beginn", placeAsk: "Beginn wählen", from: "ab", until: "Ende", save: "Speichern", back: "Zurück", needTime: "Bitte einen Beginn angeben.",
     confirmDeletePlace: (n) => `Ort "${n}" löschen? Alle Tage mit diesem Ort werden geleert.`,
   },
@@ -36,7 +36,7 @@ const TEXTS = {
     nightHint: "A shift ending before its start runs past midnight.",
     places: "Places", addPlace: "Add place", newPlace: "Place", noPlaces: "No places yet.",
     placeEnd: "End (default)", placeHint: "Places have no fixed times. When you enter a day you only give the start; the end is the time set here.",
-    done: "Done", removeEntry: "Remove from day", customNew: "Custom entry", customTitle: "Title", needTitle: "Please enter a title.",
+    errNames: "Names must not be empty and must be unique.", done: "Done", removeEntry: "Remove from day", customNew: "Custom entry", customTitle: "Title", needTitle: "Please enter a title.",
     placeStart: "Start", placeAsk: "Choose start", from: "from", until: "End", save: "Save", back: "Back", needTime: "Please enter a start time.",
     confirmDeletePlace: (n) => `Delete place "${n}"? All days using it will be cleared.`,
   },
@@ -145,11 +145,57 @@ class SchichtplanCard extends HTMLElement {
       this._placeMap = Object.fromEntries(this._places.map((p) => [p.id, p]));
       this._title = res.title;
       this._error = null;
+      const pending = this._config && this._config.pending;
+      if (pending && Array.isArray(pending.shifts)) {
+        if (this._inPreview()) this._showDraft(pending);
+        else if (this.isConnected && this._isAdmin() && pending.rev > (res.rev || 0) && this._appliedRev !== pending.rev) {
+          this._appliedRev = pending.rev;
+          await this._applyDraft(pending);
+          return this._load();
+        }
+      }
     } catch (err) {
       this._shifts = null;
       this._error = (err && err.message) || this._t.error;
     }
     this._render();
+  }
+
+  _isAdmin() {
+    return !!(this._hass && this._hass.user && this._hass.user.is_admin);
+  }
+
+  // Läuft die Karte gerade in der Vorschau des Karten-Dialogs?
+  _inPreview() {
+    let el = this;
+    for (let i = 0; el && i < 40; i += 1) {
+      if (el.localName === "hui-card-preview" || el.localName === "hui-dialog-edit-card") return true;
+      el = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
+    }
+    return false;
+  }
+
+  // Vorschau: ungespeicherte Schichten und Orte aus dem Entwurf anzeigen
+  _showDraft(draft) {
+    this._shifts = draft.shifts.map((s, i) => ({ ...s, id: s.id || `tmp${i}` }));
+    this._map = Object.fromEntries(this._shifts.map((s) => [s.id, s]));
+    this._places = (draft.places || []).map((p, i) => ({ ...p, id: p.id || `tmpp${i}` }));
+    this._placeMap = Object.fromEntries(this._places.map((p) => [p.id, p]));
+  }
+
+  // Beim Speichern der Karte wird der Entwurf einmalig in den Plan übernommen (nur Administratoren)
+  async _applyDraft(draft) {
+    try {
+      await this._hass.callWS({
+        type: `${DOMAIN}/set_shifts`,
+        entry_id: draft.entry_id,
+        shifts: draft.shifts,
+        places: draft.places || [],
+        rev: draft.rev,
+      });
+    } catch (err) {
+      // z. B. doppelte Namen: Plan bleibt unverändert
+    }
   }
 
   _info(value) {
@@ -564,7 +610,6 @@ class SchichtplanCardEditor extends HTMLElement {
     if (this._timer) {
       clearTimeout(this._timer);
       this._timer = null;
-      this._save();
     }
   }
 
@@ -606,6 +651,12 @@ class SchichtplanCardEditor extends HTMLElement {
       if (this._shiftsFor !== id) return;
       this._shifts = res.shifts || [];
       this._places = res.places || [];
+      const pending = this._config && this._config.pending;
+      if (pending && pending.entry_id === id && pending.rev > (res.rev || 0) && Array.isArray(pending.shifts)) {
+        // Entwurf, der noch nicht in den Plan übernommen wurde
+        this._shifts = pending.shifts.map((s) => ({ ...s }));
+        this._places = (pending.places || []).map((p) => ({ ...p }));
+      }
     } catch (err) {
       this._shifts = [];
       this._places = [];
@@ -645,6 +696,7 @@ class SchichtplanCardEditor extends HTMLElement {
     const config = { ...this._config };
     if (value.entry_id) config.entry_id = value.entry_id;
     else delete config.entry_id;
+    if (config.pending && config.pending.entry_id !== value.entry_id) delete config.pending;
     if (value.title) config.title = value.title;
     else delete config.title;
     this._config = config;
@@ -787,39 +839,36 @@ class SchichtplanCardEditor extends HTMLElement {
     this._timer = setTimeout(() => {
       this._timer = null;
       this._save();
-    }, 700);
+    }, 400);
   }
 
-  async _save() {
+  // Änderungen gelten erst mit "Speichern" im Dialog: der Entwurf wandert in die Karten-Konfiguration
+  // und wird beim Speichern der Karte in den Plan übernommen. "Abbrechen" verwirft ihn.
+  _save() {
     const id = this._shiftsFor;
     if (!id || !this._shifts) return;
+    const names = this._shifts.concat(this._places).map((x) => (x.name || "").trim().toLowerCase());
+    if (names.some((n) => !n) || new Set(names).size !== names.length) {
+      this._error = this._t.errNames;
+      this._renderShifts();
+      return;
+    }
+    if (this._error) {
+      this._error = "";
+      this._renderShifts();
+    }
     const shifts = this._shifts.map((s) => {
-      const item = { name: s.name, start: s.start, end: s.end, color: safeColor(s.color) };
+      const item = { name: s.name.trim(), start: s.start, end: s.end, color: safeColor(s.color) };
       if (s.id) item.id = s.id;
       return item;
     });
     const places = this._places.map((p) => {
-      const item = { name: p.name, end: p.end || "23:00", color: safeColor(p.color) };
+      const item = { name: p.name.trim(), end: p.end || "23:00", color: safeColor(p.color) };
       if (p.id) item.id = p.id;
       return item;
     });
-    try {
-      const res = await this._hass.callWS({ type: `${DOMAIN}/set_shifts`, entry_id: id, shifts, places });
-      if (this._shiftsFor === id) {
-        if (res.shifts.length === this._shifts.length) res.shifts.forEach((s, i) => { this._shifts[i].id = s.id; });
-        if (res.places.length === this._places.length) res.places.forEach((p, i) => { this._places[i].id = p.id; });
-      }
-      if (this._error) {
-        this._error = "";
-        this._renderShifts();
-      }
-      // Die Änderungen sind schon gespeichert; der Marker schaltet nur "Speichern" im Dialog frei.
-      this._config = { ...this._config, updated: Date.now() };
-      this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
-    } catch (err) {
-      this._error = (err && err.message) || "";
-      this._renderShifts();
-    }
+    this._config = { ...this._config, pending: { entry_id: id, rev: Date.now(), shifts, places } };
+    this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
   }
 
   async _addShift() {
@@ -831,7 +880,7 @@ class SchichtplanCardEditor extends HTMLElement {
     this._shifts.push({ name: `${t.newShift} ${n}`, start: "08:00", end: "16:00", color: PALETTE[this._shifts.length % PALETTE.length] });
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this._renderShifts();
-    await this._save();
+    this._save();
   }
 
   async _deleteShift(index) {
@@ -841,7 +890,7 @@ class SchichtplanCardEditor extends HTMLElement {
     this._shifts.splice(index, 1);
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this._renderShifts();
-    await this._save();
+    this._save();
   }
 
   async _addPlace() {
@@ -853,7 +902,7 @@ class SchichtplanCardEditor extends HTMLElement {
     this._places.push({ name: `${t.newPlace} ${n}`, end: "23:00", color: PALETTE[(this._places.length + 5) % PALETTE.length] });
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this._renderShifts();
-    await this._save();
+    this._save();
   }
 
   async _deletePlace(index) {
@@ -863,7 +912,7 @@ class SchichtplanCardEditor extends HTMLElement {
     this._places.splice(index, 1);
     if (this._timer) { clearTimeout(this._timer); this._timer = null; }
     this._renderShifts();
-    await this._save();
+    this._save();
   }
 }
 

@@ -217,6 +217,7 @@ def ws_get_month(hass: HomeAssistant, connection, msg: dict) -> None:
             "days": month_days(plan.days, msg["year"], msg["month"]),
             "shifts": [s.as_dict() for s in get_shifts(entry.options)],
             "places": [p.as_dict() for p in get_places(entry.options)],
+            "rev": entry.options.get("rev", 0),
         },
     )
 
@@ -237,6 +238,7 @@ def ws_get_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
             "title": entry.title,
             "shifts": [s.as_dict() for s in get_shifts(entry.options)],
             "places": [p.as_dict() for p in get_places(entry.options)],
+            "rev": entry.options.get("rev", 0),
         },
     )
 
@@ -244,6 +246,7 @@ def ws_get_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
 @websocket_api.websocket_command(
     {
         vol.Required("type"): "schichtplan/set_shifts",
+        vol.Optional("rev"): vol.Coerce(float),
         vol.Optional("entry_id"): str,
         vol.Required("shifts"): [SHIFT_ITEM],
         vol.Optional("places"): [PLACE_ITEM],
@@ -255,6 +258,19 @@ def ws_set_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
     """Schichten eines Plans speichern (nur Administratoren)."""
     entry = _entry_or_error(hass, connection, msg)
     if entry is None:
+        return
+    rev = msg.get("rev")
+    if rev is not None and rev <= entry.options.get("rev", 0):
+        # veralteter Entwurf (schon übernommen oder von einem neueren überholt): nichts ändern
+        connection.send_result(
+            msg["id"],
+            {
+                "entry_id": entry.entry_id,
+                "applied": False,
+                "shifts": [s.as_dict() for s in get_shifts(entry.options)],
+                "places": [p.as_dict() for p in get_places(entry.options)],
+            },
+        )
         return
     try:
         shifts = normalize_shifts(msg["shifts"])
@@ -272,10 +288,17 @@ def ws_set_shifts(hass: HomeAssistant, connection, msg: dict) -> None:
     if removed:
         plan.purge(removed)
     hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "shifts": shifts, "places": places}
+        entry,
+        options={
+            **entry.options,
+            "shifts": shifts,
+            "places": places,
+            **({"rev": rev} if rev is not None else {}),
+        },
     )
     connection.send_result(
-        msg["id"], {"entry_id": entry.entry_id, "shifts": shifts, "places": places}
+        msg["id"],
+        {"entry_id": entry.entry_id, "applied": True, "shifts": shifts, "places": places},
     )
 
 
