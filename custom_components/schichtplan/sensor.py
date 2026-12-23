@@ -73,7 +73,13 @@ class ShiftDaySensor(SensorEntity):
     @property
     def options(self) -> list[str]:
         opts = self._entry.options
-        return [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, URLAUB]
+        names = [s.name for s in get_shifts(opts)] + [p.name for p in get_places(opts)] + [OFF, URLAUB]
+        # Manuelle Einzeltag-Einträge haben beliebige Titel: den aktuellen Wert immer zulassen,
+        # sonst wirft der ENUM-Sensor einen ValueError (kann Home Assistant zum Absturz bringen).
+        value = self.native_value
+        if value not in names:
+            names.append(value)
+        return names
 
     def _events(self):
         return events_for_day(
